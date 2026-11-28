@@ -39,7 +39,7 @@ async function retry(fn, tries = 5) {
     try {
       return await fn();
     } catch (e) {
-      if (i >= tries - 1 || !/HTTP (403|429|5\d\d)/.test(String(e.message))) throw e;
+      if (i >= tries - 1 || !/HTTP (429|5\d\d)/.test(String(e.message))) throw e; // 403 = refused for good
       await sleep(15_000 * (i + 1));
     }
   }
@@ -85,7 +85,15 @@ async function moves(w, cap = 5000) {
   const t = pad(w, { size: 32 });
   // Token logs are not capped by the node, so count first and skip a side
   // that is too big to hold in memory.
-  const capped = async (crit) => ((await thor.countLogs(crit, 0, best.number, 20_000)) >= 20_000 ? [] : thor.logs([crit], 0, best.number));
+  // The node refuses some full-history token queries (VTHO above all): skip
+  // that side rather than fail the run.
+  const capped = async (crit) => {
+    try {
+      return (await thor.countLogs(crit, 0, best.number, 20_000)) >= 20_000 ? [] : await thor.logs([crit], 0, best.number);
+    } catch {
+      return [];
+    }
+  };
   const tokSide = async (side) => (await Promise.all([VTHO, B3TR, VOT3].map((a) => capped({ address: a, topic0: TOPIC.transfer, [side]: t })))).flat();
   const [vIn, vOut, tokIn, tokOut] = await Promise.all([vetTransfers({ recipient: w }, cap), vetTransfers({ sender: w }, cap), tokSide('topic2'), tokSide('topic1')]);
   const tok = (a) => ({ [VTHO]: 'VTHO', [B3TR]: 'B3TR', [VOT3]: 'VOT3' })[a.toLowerCase()] ?? a;
@@ -135,10 +143,14 @@ const isBusy = async (a) => {
 // Too busy to load (public gas sponsors, exchanges, services): anything with
 // 5,000+ token transfers either way.
 const tooBig = async (a) => {
-  if (await isBusy(a)) return true;
-  const t = pad(a, { size: 32 });
-  const n = await thor.countLogs({ address: VTHO, topic0: TOPIC.transfer, topic1: t }, 0, best.number, 5000);
-  return n >= 5000;
+  try {
+    if (await isBusy(a)) return true;
+    const t = pad(a, { size: 32 });
+    const n = await thor.countLogs({ address: B3TR, topic0: TOPIC.transfer, topic1: t }, 0, best.number, 5000);
+    return n >= 5000;
+  } catch {
+    return true; // the node refused even to count: far too big
+  }
 };
 // 1. find the named wallet among everyone around the farm, by name hash
 // (the run input carries only sha256(name), first 16 hex, so the public run
