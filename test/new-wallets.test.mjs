@@ -38,4 +38,34 @@ describe('new wallets per week', () => {
     const u = userStats(c, now, { '0xmug': new Set(['0xteam']) });
     expect(u.apps['0xmug'].newWallets.perWeek[0]).toBe(1);
   });
+
+  it('counts, per app, the 30-day wallets whose first reward from any app was in those 30 days', () => {
+    const c = foldPayouts(
+      emptyPayouts(),
+      [
+        pay(99, '0xother', '0xold'), // history: 60+ days before the window
+        pay(2, '0xmug', '0xold'), // paid long before: not new
+        pay(40, '0xother', '0xmid'), // first paid 40 days ago by another app
+        pay(5, '0xmug', '0xmid'), // so not new for Mugshot either
+        pay(29, '0xmug', '0xa'),
+        pay(1, '0xmug', '0xa'), // twice, still one wallet
+        pay(3, '0xother', '0xb'),
+        pay(2, '0xmug', '0xb'), // new for both apps that paid it
+        pay(1, '0xmug', '0xteam'),
+      ],
+      now,
+    );
+    const u = userStats(c, now, { '0xmug': new Set(['0xteam']) });
+    expect(u.apps['0xmug'].users30).toBe(4);
+    expect(u.apps['0xmug'].new30).toBe(2);
+    expect(u.apps['0xother'].new30).toBe(1);
+    expect(u.ecosystem.new30).toBe(2);
+  });
+
+  it('reports no new-in-30-days count without 60 days of history before the window', () => {
+    const c = foldPayouts(emptyPayouts(), [pay(80, '0xmug', '0xa'), pay(1, '0xmug', '0xb')], now);
+    const u = userStats(c, now);
+    expect(u.apps['0xmug'].new30).toBeUndefined();
+    expect(u.ecosystem.new30).toBeUndefined();
+  });
 });

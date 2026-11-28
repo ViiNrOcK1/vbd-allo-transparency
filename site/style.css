@@ -184,9 +184,15 @@ ol.recips .rk { display: inline-block; font-size: 11px; font-weight: 600; paddin
 .users-row .wl { color: var(--muted); font-size: 12px; }
 .users-row .dp { text-align: right; font-size: 12px; color: var(--warn); font-variant-numeric: tabular-nums; }
 .users-hd .dp { color: var(--muted); font-size: 11px; }
+.users-row.ppl.nw { grid-template-columns: minmax(90px, 170px) 1fr 52px 52px 42px 40px 50px; }
+.users-row .nw { text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.users-row .nw.hi { color: var(--warn); font-weight: 600; }
+.users-hd .nw { font-size: 11px; }
 @media (max-width: 520px) {
   .users-row.ppl { grid-template-columns: minmax(64px, 26%) 1fr 40px 40px 32px 38px; gap: 4px; font-size: 11px; }
   .users-row.ppl .wl, .users-row.ppl .dp, .users-row.ppl .sh { font-size: 10.5px; }
+  .users-row.ppl.nw { grid-template-columns: minmax(56px, 22%) 1fr 38px 38px 30px 30px 36px; }
+  .users-row.ppl .nw { font-size: 10.5px; }
 }
 .users-row .none { font-size: 11px; color: var(--muted); }
 

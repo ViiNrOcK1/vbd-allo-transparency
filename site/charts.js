@@ -310,7 +310,7 @@ function usersChart(el, data, state = { all: false }, repaint = () => {}) {
     .map((a) => {
       const x = u[a.id.toLowerCase()];
       // People = wallets with Passport-linked ones merged (falls back to wallets).
-      return { a, wallets: x?.users30 ?? 0, users: x?.people30 ?? x?.users30 ?? 0, wallets90: x?.users90 ?? 0, share: roundTotal && a.current ? (b3(a.current.total) / roundTotal) * 100 : null };
+      return { a, wallets: x?.users30 ?? 0, users: x?.people30 ?? x?.users30 ?? 0, new30: x?.new30 ?? null, wallets90: x?.users90 ?? 0, share: roundTotal && a.current ? (b3(a.current.total) / roundTotal) * 100 : null };
     })
     .sort((x, y) => y.users - x.users || y.wallets - x.wallets || x.a.name.localeCompare(y.a.name));
   // Every app in the filter still shows up, but the ones that paid nobody in
@@ -336,16 +336,20 @@ function usersChart(el, data, state = { all: false }, repaint = () => {}) {
   // the extra wallets merged into them (Vinny: show both, compactly).
   const max = Math.max(1, ...allRows.map((r) => r.wallets || r.users));
   const dupPct = (r) => (r.wallets > 0 ? Math.round((1 - r.users / r.wallets) * 100) : 0);
+  // New = wallets whose first reward from any app came in these 30 days.
+  const hasNew = linked && data.users.ecosystem?.new30 != null;
+  const newPct = (r) => (r.wallets > 0 && r.new30 != null ? Math.round((r.new30 / r.wallets) * 100) : null);
   el.innerHTML = `<div class="viz-head"><h3>${linked ? 'Multi-wallet users &amp; connections · last 30 days' : 'Wallets paid in the last 30 days'}</h3></div>
     ${linked ? '<div class="viz-legend"><span><span class="sw s1"></span>People</span><span><span class="sw s1 faded"></span>Extra wallets merged into them</span></div>' : ''}
-    <div class="users-row ${linked ? 'ppl ' : ''}users-hd" aria-hidden="true"><span></span><span></span><span class="v">${linked ? 'People' : 'Wallets'}</span>${linked ? '<span class="v">Wallets</span><span class="dp">Dupes</span>' : ''}<span class="sh">Round share</span></div>
+    <div class="users-row ${linked ? 'ppl ' : ''}${hasNew ? 'nw ' : ''}users-hd" aria-hidden="true"><span></span><span></span><span class="v">${linked ? 'People' : 'Wallets'}</span>${linked ? '<span class="v">Wallets</span><span class="dp">Dupes</span>' : ''}${hasNew ? '<span class="nw">New</span>' : ''}<span class="sh">Round share</span></div>
     <div class="users-rows">${rows
       .map(
-        (r) => `<div class="users-row${linked ? ' ppl' : ''}" tabindex="0" data-tip="${esc(`<strong>${esc(r.a.name)}</strong><br>${linked ? `${r.users.toLocaleString()} people (${r.wallets.toLocaleString()} wallets, linked ones merged)` : `${r.users.toLocaleString()} wallets`} paid a reward in the last 30 days${r.share === null ? '' : `<br>${r.share.toFixed(1)}% of round #${data.totals.currentRound}’s allocation`}`)}">
+        (r) => `<div class="users-row${linked ? ' ppl' : ''}${hasNew ? ' nw' : ''}" tabindex="0" data-tip="${esc(`<strong>${esc(r.a.name)}</strong><br>${linked ? `${r.users.toLocaleString()} people (${r.wallets.toLocaleString()} wallets, linked ones merged)` : `${r.users.toLocaleString()} wallets`} paid a reward in the last 30 days${hasNew && r.new30 != null ? `<br>${r.new30.toLocaleString()} of the ${r.wallets.toLocaleString()} wallets (${newPct(r)}%) got their first reward from any app in these 30 days` : ''}${r.share === null ? '' : `<br>${r.share.toFixed(1)}% of round #${data.totals.currentRound}’s allocation`}`)}">
           <span class="nm">${esc(r.a.name)}</span>
           <span class="bar">${linked ? `<span class="track" style="width:${Math.max(0.5, ((r.wallets || r.users) / max) * 100).toFixed(2)}%"><i class="s1" style="width:${(r.wallets ? (r.users / r.wallets) * 100 : 100).toFixed(2)}%"></i></span>` : `<i class="s1" style="width:${Math.max(0.5, (r.users / max) * 100).toFixed(2)}%"></i>`}</span>
           <span class="v">${r.users.toLocaleString()}</span>
           ${linked ? `<span class="v wl">${r.wallets.toLocaleString()}</span><span class="dp">${dupPct(r) > 0 ? `−${dupPct(r)}%` : '0%'}</span>` : ''}
+          ${hasNew ? `<span class="nw${newPct(r) >= 30 ? ' hi' : ''}">${newPct(r) === null ? '—' : `${newPct(r)}%`}</span>` : ''}
           <span class="sh">${r.share === null ? '—' : `${r.share < 0.1 ? '<0.1' : r.share.toFixed(1)}%`}</span>
         </div>`,
       )
@@ -356,7 +360,7 @@ function usersChart(el, data, state = { all: false }, repaint = () => {}) {
       if (!sw) return '';
       const f = sw.funders;
       return ` In the last 90 days: ${sw.walletsInGroups.toLocaleString()} wallets in ${sw.groups.toLocaleString()} groups that sent their rewards (B3TR or VOT3) to the same wallet${sw.caughtUp ? '' : ` (still reading history: ${sw.coveredDays} of 90 days)`}${f ? `, and ${f.walletsInGroups.toLocaleString()} wallets in ${f.groups.toLocaleString()} groups whose first VET or VTHO came from the same wallet${f.caughtUp ? '' : ` (checked ${f.checkedWallets.toLocaleString()} of ${f.ofWallets.toLocaleString()} wallets so far, so this grows)`}` : ''}. A wallet can be in both.${data.users.groupSizes?.largest?.[0] > 50 ? ` The biggest linked networks have ${data.users.groupSizes.largest.filter((n) => n > 50).map((n) => n.toLocaleString()).join(', ')} reward wallets.` : ''} We count every linked network as one person: deliberate multi-wallet setups are rarely innocent.`;
-    })()} Someone running several wallets they never linked still counts several times, so treat this as a ceiling on real users. The right column is the app’s share of round #${data.totals.currentRound}’s allocation, so you can compare who has users with who gets the B3TR.${eco.users30 ? ` Across all apps: ${linked && eco.people30 ? `${eco.people30.toLocaleString()} people from ${eco.users30.toLocaleString()} wallets in 30 days (−${Math.round((1 - eco.people30 / eco.users30) * 100)}%)${eco.people90 ? `; ${eco.people90.toLocaleString()} people from ${eco.users90.toLocaleString()} wallets in 90 days (−${Math.round((1 - eco.people90 / eco.users90) * 100)}%)` : ''}` : `${eco.users30.toLocaleString()} different wallets`}.` : ''}</p>`;
+    })()} Someone running several wallets they never linked still counts several times, so treat this as a ceiling on real users.${hasNew ? ` <strong>New</strong> is the share of the app’s wallets that got their first reward from any app in these 30 days (none in the 60 days before). New wallets can be real new users or wallets made to collect rewards: the links above only catch wallets that move money between each other, so a high share is a reason to look closer, not proof of anything.${eco.new30 != null && eco.users30 ? ` Across all apps: ${eco.new30.toLocaleString()} of ${eco.users30.toLocaleString()} wallets (${Math.round((eco.new30 / eco.users30) * 100)}%) are new.` : ''}` : ''} The right column is the app’s share of round #${data.totals.currentRound}’s allocation, so you can compare who has users with who gets the B3TR.${eco.users30 ? ` Across all apps: ${linked && eco.people30 ? `${eco.people30.toLocaleString()} people from ${eco.users30.toLocaleString()} wallets in 30 days (−${Math.round((1 - eco.people30 / eco.users30) * 100)}%)${eco.people90 ? `; ${eco.people90.toLocaleString()} people from ${eco.users90.toLocaleString()} wallets in 90 days (−${Math.round((1 - eco.people90 / eco.users90) * 100)}%)` : ''}` : `${eco.users30.toLocaleString()} different wallets`}.` : ''}</p>`;
   showAllButton(el, allRows.length, state, repaint);
 }
 

@@ -124,6 +124,16 @@ export function userStats(c, nowTs, excludeOf = {}, personOf = null) {
     n.weeks[newWeeks.indexOf(wk)]++;
     if (wk.w === 0 && (netSize.get(person(r)) ?? 1) >= 2) n.linked7++;
   }
+  // New in 30 days (Vinny, 2026-11-28: a farm with no money links between
+  // its wallets still counts as "people"; this shows it without accusing
+  // anyone). Of the wallets the app paid in the last 30 days, how many got
+  // their first reward from ANY app inside those 30 days. Only reported with
+  // NEW_LOOKBACK_DAYS of history before the window, so "new" means no reward
+  // from any app in the 60 days before.
+  const new30Start = nowTs - 30 * DAY;
+  const new30Ok = new30Start - oldest >= NEW_LOOKBACK_DAYS * DAY;
+  const isNew30 = (r) => first.get(r)[0] >= new30Start;
+  const ecoNew30 = new30Ok ? [...eco30].filter(isNew30).length : null;
   const apps = {};
   for (const [id, s] of per) {
     // Concentration (Morb, 2026-11-18): an app that pays rewards in bulk to
@@ -138,6 +148,7 @@ export function userStats(c, nowTs, excludeOf = {}, personOf = null) {
       users90: s.u90.size,
       people30: s.p30.size,
       people90: s.p90.size,
+      ...(new30Ok ? { new30: [...s.u30].filter(isNew30).length } : {}),
       payouts30: s.payouts30,
       payouts90: s.payouts90,
       b3tr90: Math.round(s.b3tr90),
@@ -149,7 +160,7 @@ export function userStats(c, nowTs, excludeOf = {}, personOf = null) {
   }
   return {
     apps,
-    ecosystem: { users30: eco30.size, users90: eco90.size, people30: ppl30.size, people90: ppl90.size },
+    ecosystem: { users30: eco30.size, users90: eco90.size, people30: ppl30.size, people90: ppl90.size, ...(new30Ok ? { new30: ecoNew30 } : {}) },
     peopleLinked: Boolean(personOf),
     newWallets: newWeeks.length ? { weeksEnding: newWeeks.map((x) => x.end), lookbackDays: NEW_LOOKBACK_DAYS } : null,
   };
