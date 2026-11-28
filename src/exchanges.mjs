@@ -20,12 +20,45 @@ export const EXCHANGE_WALLETS = new Map([
   // "Coinbase (Hot Wallet 4)".
   ['0x809e880c96a911965d8e3e00e207a97071678f7d', 'Crypto.com'],
   ['0xff5ba88a17b2e16d23ff6647e9052e937acb1406', 'Coinbase'],
+  // VeChainStats labels, looked up 2026-11-28 (VeBetterDAO Transparency
+  // session): "Coinbase (Hot Wallet 1/2/5/7)". A Coinbase deposit address fed
+  // by B3DTIME/Dappies/EcoMeal sale money spreads its VET over all of them.
+  ['0xb0c224a96655ba8d51f35f98068f5fc12f930946', 'Coinbase'],
+  ['0xda894a5dc94d64efd5b518a7bd567740c4617fcc', 'Coinbase'],
+  ['0xbf6ba25d7d3e28153549196cd6361fca5e40d635', 'Coinbase'],
+  ['0xd1815e7a26609a0c07233582e7309c5ae8b25b6f', 'Coinbase'],
 ]);
 export const EXCHANGE_SOURCE = 'exchange hot-wallet labels on VeChainStats (the first five confirmed by morbidejs), 2026-11-28';
+// Bump when the deposit rule changes, so cached "not a deposit" answers are rechecked.
+export const DEPOSIT_RULE_VERSION = 2;
 export const DEPOSIT_SHARE = 0.8;
 
-/** Which exchange a wallet deposits to, from everything it sent: name or null. */
+/**
+ * Which exchange a wallet deposits to, from everything it sent: name or null.
+ * The share is counted per exchange, not per hot wallet: an exchange such as
+ * Coinbase sweeps one deposit address into several hot wallets.
+ */
 export function depositExchange(outs, exchanges = EXCHANGE_WALLETS, share = DEPOSIT_SHARE) {
+  let total = 0;
+  const byEx = new Map();
+  for (const o of outs) {
+    if (!(o.value > 0)) continue;
+    total += o.value;
+    const ex = exchanges.get(o.to);
+    if (ex) byEx.set(ex, (byEx.get(ex) ?? 0) + o.value);
+  }
+  if (!total) return null;
+  const top = [...byEx.entries()].sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] >= share * total ? top[0] : null;
+}
+
+/**
+ * The one wallet a wallet passes (nearly) everything on to, or null: the next
+ * hop to check when it is not a deposit address itself (team → forwarder →
+ * deposit address → exchange; ST3PR's B3TR to OceanEX and VET to Binance go
+ * this way).
+ */
+export function forwardTarget(outs, share = DEPOSIT_SHARE) {
   let total = 0;
   const by = new Map();
   for (const o of outs) {
@@ -35,7 +68,7 @@ export function depositExchange(outs, exchanges = EXCHANGE_WALLETS, share = DEPO
   }
   if (!total) return null;
   const [top, v] = [...by.entries()].sort((a, b) => b[1] - a[1])[0];
-  return exchanges.has(top) && v >= share * total ? exchanges.get(top) : null;
+  return v >= share * total ? top : null;
 }
 
 /**

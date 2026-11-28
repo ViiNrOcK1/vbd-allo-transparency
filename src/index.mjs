@@ -19,7 +19,7 @@ import { flowOf, forwardLinks } from './forwards.mjs';
 import { APP_PAYMENT_WALLETS, CONFIRMED_TEAM_WALLETS, KNOWN_SERVICE_WALLETS, priceLikeCollectors } from './services.mjs';
 import { MIN_B3TR as PASS_MIN, traceLots } from './passthrough.mjs';
 import { REVIEWED_LINKS, reviewedPairs } from './reviewed.mjs';
-import { depositExchange, EXCHANGE_SOURCE, EXCHANGE_WALLETS, exchangeTotals } from './exchanges.mjs';
+import { DEPOSIT_RULE_VERSION, depositExchange, EXCHANGE_SOURCE, EXCHANGE_WALLETS, exchangeTotals, forwardTarget } from './exchanges.mjs';
 const SERVICE_HUB_TX = 1000;
 // Second-generation linking (Morb's review, 2026-11-21): a shared funder
 // needs a second sign, and collector networks are followed 1–2 hops. Off
@@ -1205,7 +1205,7 @@ async function main() {
     });
     const depCache = await loadCache('deposits'); // `${token}|${addr}` → { ex, at, v }
     // A new exchange on the list means every "not a deposit" answer is stale.
-    const exListVersion = [...EXCHANGE_WALLETS.keys()].sort().join(',').length + ':' + EXCHANGE_WALLETS.size;
+    const exListVersion = `r${DEPOSIT_RULE_VERSION}:` + [...EXCHANGE_WALLETS.keys()].sort().join(',').length + ':' + EXCHANGE_WALLETS.size;
     const totalTo = new Map();
     for (const f of flows) totalTo.set(`${f.token}|${f.to}`, (totalTo.get(`${f.token}|${f.to}`) ?? 0) + f.value);
     let checked = 0;
@@ -1216,11 +1216,19 @@ async function main() {
       if ((totalTo.get(k) ?? 0) < (token === 'VET' ? 1000 : 100)) return null; // dust: not worth a lookup
       if (await isContract(to)) return (depCache[k] = { ex: null, at: best.timestamp, v: exListVersion }).ex;
       checked++;
-      const outs =
+      const outsOf = async (a) =>
         token === 'VET'
-          ? (await vetTransfers({ sender: to }, 5000)).map((x) => ({ to: String(x.recipient).toLowerCase(), value: Number(BigInt(x.amount) / 10n ** 15n) / 1000 }))
-          : (await thor.logs([{ address: MAINNET.b3tr, topic0: TOPIC.transfer, topic1: pad(to, { size: 32 }) }], 0, best.number)).map((l) => ({ to: ('0x' + l.topics[2].slice(26)).toLowerCase(), value: Number(BigInt(l.data) / 10n ** 15n) / 1000 }));
-      depCache[k] = { ex: depositExchange(outs), at: best.timestamp, v: exListVersion };
+          ? (await vetTransfers({ sender: a }, 5000)).map((x) => ({ to: String(x.recipient).toLowerCase(), value: Number(BigInt(x.amount) / 10n ** 15n) / 1000 }))
+          : (await thor.logs([{ address: MAINNET.b3tr, topic0: TOPIC.transfer, topic1: pad(a, { size: 32 }) }], 0, best.number)).map((l) => ({ to: ('0x' + l.topics[2].slice(26)).toLowerCase(), value: Number(BigInt(l.data) / 10n ** 15n) / 1000 }));
+      const outs = await outsOf(to);
+      let ex = depositExchange(outs);
+      // One more hop: a plain wallet that passes 80%+ on to a deposit address
+      // (each hop judged on everything it ever sent, same token).
+      if (!ex) {
+        const next = forwardTarget(outs);
+        if (next && next !== to && !EXCHANGE_WALLETS.has(next) && !walletSet.has(next) && !(await isContract(next))) ex = depositExchange(await outsOf(next));
+      }
+      depCache[k] = { ex, at: best.timestamp, v: exListVersion };
       return depCache[k].ex;
     };
     const totals = await exchangeTotals(flows, classify, (token, ts) => (token === 'VET' ? vetUsdAt(dayOf(ts)) : priceAt(ts)));
