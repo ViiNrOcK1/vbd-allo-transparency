@@ -332,6 +332,7 @@ const pop = (x) => {
   x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
   return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
 };
+let lastHashed = [];
 async function photoCheck(wallets, cap) {
   // Up to 3 photos per wallet, wallets in a fixed order.
   const items = [];
@@ -341,6 +342,7 @@ async function photoCheck(wallets, cap) {
   }
   const hashes = await mapLimit(items, 16, async (it) => ({ ...it, h: await dhash(it.u) }));
   const ok = hashes.filter((x) => x.h);
+  lastHashed = ok;
   // Pairs of photos from DIFFERENT wallets that are the same picture.
   const parentI = ok.map((_, i) => i);
   const f = (i) => (parentI[i] === i ? i : (parentI[i] = f(parentI[i])));
@@ -397,8 +399,10 @@ function uploadStream(wallets) {
 }
 let photoNew = null;
 let photoCtrl = null;
+let newHashed = [];
 if (sharp && newW.some((w) => urlsOf(w).length)) {
   photoNew = await photoCheck(newP.filter((p) => !p.error).map((p) => p.w), IMG_NEW);
+  newHashed = lastHashed;
   photoCtrl = await photoCheck(ctrlP.filter((p) => !p.error).map((p) => p.w), IMG_CTRL);
 }
 // Contact sheet for a human check: each row = one group of matched photos
@@ -482,6 +486,55 @@ say(`top VET funder funded ${N.topVetFunders[0]?.[1] ?? 0} new wallets; top VTHO
 say(`groups: ${groupList.length} groups hold ${inGroups} new wallets (${pct(inGroups, N.wallets)}%); biggest ${groupList.slice(0, 8).map((g) => g.length).join(', ')}`);
 say(`first paid by day: ${N.firstPaidByDay.map(([d, c]) => `${d.slice(5)} ${c}`).join(' · ')} · busiest minute ${N.busiestMinute[0]?.[1] ?? 0} wallets`);
 say(`proof: ${N.proofValuesSharedBy5Plus.length} proof values shared by 5+ new wallets (control: ${C.proofValuesSharedBy5Plus.length})`);
+// Compare one named wallet's OWN proof photos and upload times with the
+// farm's (input "compare" = sha256(address) first 16 hex). Morb named the
+// Mugshot farmer; if the farm reuses his own photos or uploads in his stream,
+// that ties them.
+let compare = null;
+if (process.env.INV_COMPARE && photoNew) {
+  const { createHash } = await import('node:crypto');
+  const hashOf = (a) => createHash('sha256').update(a.toLowerCase()).digest('hex').slice(0, 16);
+  const cands = new Set(pc.receivers);
+  for (const t of teamSet) {
+    const ls = await thor.logs([{ address: MAINNET.b3tr, topic0: TOPIC.transfer, topic1: pad(t, { size: 32 }) }], 0, best.number).catch(() => []);
+    for (const l of ls) cands.add('0x' + l.topics[2].slice(26).toLowerCase());
+  }
+  const P = [...cands].find((a) => hashOf(a) === process.env.INV_COMPARE);
+  if (!P) say('compare: wallet not found');
+  else {
+    const own = await thor.logs([{ address: MAINNET.x2EarnRewardsPool, topic0: TOPIC.rewardDistributed, topic1: appId, topic2: pad(P, { size: 32 }) }], 0, best.number);
+    const ownUrls = [];
+    for (const l of own) {
+      try {
+        const ev = decodeEventLog({ abi: ABI, data: l.data, topics: l.topics });
+        const j = JSON.parse(ev.args.proof);
+        const walk = (o, k) => {
+          if (o && typeof o === 'object') for (const [kk, v] of Object.entries(o)) walk(v, kk);
+          else if (typeof o === 'string' && /^https?:\/\//.test(o) && (/image|photo|picture/i.test(k) || /\.(png|jpe?g|webp|heic)(\?|$)/i.test(o))) ownUrls.push(o);
+        };
+        walk(j, '');
+      } catch {}
+    }
+    const ownH = (await mapLimit(ownUrls.slice(0, 2000), 16, async (u) => ({ u, h: await dhash(u) }))).filter((x) => x.h);
+    const farm = newHashed;
+    const matches = [];
+    for (const a of ownH)
+      for (const b of farm)
+        if (pop(a.h[0] ^ b.h[0]) + pop(a.h[1] ^ b.h[1]) <= IMG_DIST) matches.push({ own: a.u, farm: b.u, wallet: b.w });
+    const msOf = (u) => Number(/\/(\d{13})_/.exec(u)?.[1] ?? 0);
+    const farmTimes = farm.map((x) => msOf(x.u)).filter(Boolean).sort((a, b) => a - b);
+    const near = (t) => {
+      let lo = 0, hi = farmTimes.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (farmTimes[m] < t) lo = m + 1; else hi = m; }
+      return Math.min(Math.abs((farmTimes[lo] ?? Infinity) - t), Math.abs(t - (farmTimes[lo - 1] ?? -Infinity)));
+    };
+    const ownTimes = ownUrls.map(msOf).filter(Boolean);
+    const inStream = ownTimes.filter((t) => near(t) <= 5000).length;
+    const inFarmPeriod = ownTimes.filter((t) => t >= (farmTimes[0] ?? Infinity)).length;
+    compare = { wallet: P, rewards: own.length, ownPhotos: ownUrls.length, ownHashed: ownH.length, matches: matches.slice(0, 200), matchCount: matches.length, farmWalletsMatched: new Set(matches.map((m) => m.wallet)).size, ownUploadsInFarmPeriod: inFarmPeriod, ownUploadsWithin5sOfFarm: inStream };
+    say(`compare: the wallet has ${own.length} rewards from this app, ${ownH.length} of its own photos read; ${matches.length} of the farm's photos match its own (${compare.farmWalletsMatched} farm wallets); ${inFarmPeriod} of its uploads fall in the farm's period, ${inStream} of them within 5 s of a farm upload`);
+  }
+}
 const streamNew = uploadStream(newP.filter((p) => !p.error).map((p) => p.w));
 const streamCtrl = uploadStream(ctrlP.filter((p) => !p.error).map((p) => p.w));
 say(`upload stream: new wallets ${streamNew.uploads} uploads from ${streamNew.wallets} wallets, ${streamNew.ofThoseFromAnotherWallet} came within 5 s of an upload by ANOTHER wallet; longest back-to-back run ${streamNew.longestRun.len} uploads across ${streamNew.longestRun.wallets} wallets · control ${streamCtrl.uploads} uploads, ${streamCtrl.ofThoseFromAnotherWallet} within 5 s of another wallet, longest run ${streamCtrl.longestRun.len}`);
@@ -490,6 +543,6 @@ if (photoNew) say(`photos: new wallets ${photoNew.walletsSharingAPhoto} of ${pho
 await mkdir('investigate', { recursive: true });
 await writeFile(
   OUT,
-  JSON.stringify({ app: app.name.trim(), appId, at: new Date(now * 1000).toISOString(), days: DAYS, lookbackDays: LOOKBACK_DAYS, newWallets: N, control: C, photoNew, photoCtrl, streamNew, streamCtrl, kind, linkers, groups: groupList.map((g) => ({ size: g.length, members: g })), profiles: newP }),
+  JSON.stringify({ app: app.name.trim(), appId, at: new Date(now * 1000).toISOString(), days: DAYS, lookbackDays: LOOKBACK_DAYS, newWallets: N, control: C, photoNew, photoCtrl, streamNew, streamCtrl, compare, kind, linkers, groups: groupList.map((g) => ({ size: g.length, members: g })), profiles: newP }),
 );
 say('details written (encrypted below)');
