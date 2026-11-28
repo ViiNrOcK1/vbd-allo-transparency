@@ -42,6 +42,11 @@ if (target === 'bridges') {
   await import('./bridges.mjs');
   process.exit(0);
 }
+if (String(target).startsWith('votes:')) {
+  process.env.APP = target;
+  await import('./votes.mjs');
+  process.exit(0);
+}
 if (String(target).startsWith('dossier:')) {
   process.env.APP = target;
   await import('./dossier.mjs');
