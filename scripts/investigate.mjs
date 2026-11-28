@@ -400,10 +400,12 @@ function uploadStream(wallets) {
 let photoNew = null;
 let photoCtrl = null;
 let newHashed = [];
+let ctrlHashedAll = [];
 if (sharp && newW.some((w) => urlsOf(w).length)) {
   photoNew = await photoCheck(newP.filter((p) => !p.error).map((p) => p.w), IMG_NEW);
   newHashed = lastHashed;
   photoCtrl = await photoCheck(ctrlP.filter((p) => !p.error).map((p) => p.w), IMG_CTRL);
+  ctrlHashedAll = lastHashed;
 }
 // Contact sheet for a human check: each row = one group of matched photos
 // (different wallets), the last row = control photos. Encrypted with the rest.
@@ -521,6 +523,20 @@ if (process.env.INV_COMPARE && photoNew) {
     for (const a of ownH)
       for (const b of farm)
         if (pop(a.h[0] ^ b.h[0]) + pop(a.h[1] ^ b.h[1]) <= IMG_DIST) matches.push({ own: a.u, farm: b.u, wallet: b.w, bits: pop(a.h[0] ^ b.h[0]) + pop(a.h[1] ^ b.h[1]) });
+    // Control: do the farm's photos also match ordinary long-time users'
+    // photos? If yes, the farm scrapes public proof photos from anyone and a
+    // match proves nothing about one person.
+    const ctrlHashed = ctrlHashedAll;
+    let ctrlPhotoMatches = 0;
+    const ctrlWalletsMatched = new Set();
+    for (const a of ctrlHashed)
+      for (const b of farm)
+        if (pop(a.h[0] ^ b.h[0]) + pop(a.h[1] ^ b.h[1]) <= IMG_DIST) {
+          ctrlPhotoMatches++;
+          ctrlWalletsMatched.add(a.w);
+          break;
+        }
+    const ownPhotoMatched = new Set(matches.map((m) => m.own)).size;
     const msOf = (u) => Number(/\/(\d{13})_/.exec(u)?.[1] ?? 0);
     const farmTimes = farm.map((x) => msOf(x.u)).filter(Boolean).sort((a, b) => a - b);
     const near = (t) => {
@@ -531,7 +547,7 @@ if (process.env.INV_COMPARE && photoNew) {
     const ownTimes = ownUrls.map(msOf).filter(Boolean);
     const inStream = ownTimes.filter((t) => near(t) <= 5000).length;
     const inFarmPeriod = ownTimes.filter((t) => t >= (farmTimes[0] ?? Infinity)).length;
-    compare = { wallet: P, rewards: own.length, ownPhotos: ownUrls.length, ownHashed: ownH.length, matches: matches.slice(0, 200), matchCount: matches.length, farmWalletsMatched: new Set(matches.map((m) => m.wallet)).size, ownUploadsInFarmPeriod: inFarmPeriod, ownUploadsWithin5sOfFarm: inStream };
+    compare = { controlPhotos: ctrlHashed.length, controlPhotosMatchingFarm: ctrlPhotoMatches, controlWalletsMatchingFarm: ctrlWalletsMatched.size, controlWallets: new Set(ctrlHashed.map((x) => x.w)).size, ownPhotosMatchingFarm: ownPhotoMatched, wallet: P, rewards: own.length, ownPhotos: ownUrls.length, ownHashed: ownH.length, matches: matches.slice(0, 200), matchCount: matches.length, farmWalletsMatched: new Set(matches.map((m) => m.wallet)).size, ownUploadsInFarmPeriod: inFarmPeriod, ownUploadsWithin5sOfFarm: inStream };
     // Pairs sheet for a human check: left = the named wallet's own photo,
     // right = the farm photo it matched.
     if (matches.length && sharp) {
