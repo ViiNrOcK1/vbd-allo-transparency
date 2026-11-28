@@ -19,11 +19,36 @@
         <strong>rewards pool</strong> for its users, part to the <strong>team wallet</strong>.
         This page follows both, straight from VeChain mainnet.
       </p>
+      <form class="find" id="find" role="search" autocomplete="off">
+        <label for="findq">Look up an app</label>
+        <div class="find-row">
+          <input id="findq" type="search" list="applist" placeholder="Type an app name, e.g. Mugshot" />
+          <button type="submit">Show it</button>
+        </div>
+        <datalist id="applist"></datalist>
+        <p class="fine" id="findmsg" aria-live="polite"></p>
+      </form>
       <p class="meta" id="meta">Loading…</p>
     </div>
   </header>
 
   <main class="wrap">
+    <section class="guide" id="guide" aria-label="What this page shows">
+      <h2>What this page shows</h2>
+      <p class="fine">Tap a box to jump there. Everything is read from public VeChain data and refreshed every 6 hours.</p>
+      <div class="guide-grid">
+        <a href="#viz-split"><strong>Where the allocation went</strong><span>Per app: paid to users, paid to its endorsers, taken by the team, still in the pool.</span></a>
+        <a href="#viz-sellers"><strong>What teams sold</strong><span>B3TR that team wallets swapped on an exchange or sent elsewhere, in US$.</span></a>
+        <a href="#viz-rounds"><strong>Round by round</strong><span>How much every app got each week, and how much teams withdrew.</span></a>
+        <a href="#viz-users"><strong>Users: wallets, people, new</strong><span>Wallets each app paid in 30 days, linked wallets merged into people, and the share that are brand new.</span></a>
+        <a href="#viz-new"><strong>New wallets per week</strong><span>Sudden jumps in first-time wallets, per app.</span></a>
+        <a href="#viz-exchanges"><strong>Team money sent to exchanges</strong><span>Transfers from team wallets to Binance, Coinbase, OceanEX and others, by app.</span></a>
+        <a href="#viz-networks"><strong>Multi-wallet networks</strong><span>Rewards that went to groups of linked wallets that look like one person.</span></a>
+        <a href="#applist-section"><strong>Every app in detail</strong><span>Search, sort, and tap any app for its wallets, sales and top recipients.</span></a>
+        <a href="#checks"><strong>Cross-checks</strong><span>Each number is re-read from a second place on chain and compared.</span></a>
+      </div>
+    </section>
+
     <section class="cards" id="totals" aria-label="Totals"></section>
     <section class="charts" id="charts" hidden aria-label="Charts"></section>
 
@@ -35,11 +60,15 @@
         <li><strong>Paid to users</strong> — exact: B3TR can only leave an app's rewards pool by being paid to a user or withdrawn by the team, so <em>paid = deposited − withdrawn − still in the pool</em>.</li>
         <li><strong>Sold</strong> — B3TR sent from a team wallet in a transaction that <em>swapped in a pool holding B3TR</em>. Adding liquidity is counted separately and is not a sale.</li>
         <li><strong>Other wallets / contracts</strong> — transfers we can't identify. They are <em>not</em> assumed to be sales; the top recipients are listed so you can check them yourself.</li>
+        <li><strong>Wallets / People / New</strong> — <em>Wallets</em> are the addresses an app paid in the last 30 days. <em>People</em> merges wallets that are linked on chain by how they were set up or where they send their rewards (an estimate that can be wrong). <em>New</em> is the share of those wallets that had never been paid by any app before these 30 days. A high share can be real growth or wallets made to collect rewards; it is a reason to look closer, not proof.</li>
+        <li><strong>Sent to exchanges</strong> — team-wallet transfers that reached a labelled exchange wallet, directly or through a deposit address. A minimum: exchanges without a public label aren’t counted.</li>
         <li>When several apps share one team wallet, its flows can't be split between them; those apps are marked <span class="tag">shared wallet</span>.</li>
       </ul>
       <p class="fine">Not financial advice and not an accusation of anyone. Team wallets are allowed to spend their share; this only shows what happened.</p>
     </details>
 
+    <h2 id="applist-section" class="sect">Every app in detail</h2>
+    <p class="fine">Tap a row to open it: team wallets, what they sold and where the rest went, top recipients, round history.</p>
     <div class="toolbar">
       <label class="search"><span class="sr">Search apps</span>
         <input id="q" type="search" placeholder="Search apps…" autocomplete="off" />

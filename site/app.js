@@ -297,6 +297,39 @@ async function main() {
     $('#checks').hidden = false;
   }
 
+  // Look up an app (header box, or a shared link ending in ?app=Name): show
+  // only that app in the table, open its details and scroll to it.
+  $('#applist').innerHTML = [...DATA.apps].sort((x, y) => x.name.localeCompare(y.name)).map((a) => `<option value="${esc(a.name.trim())}"></option>`).join('');
+  const showApp = (text, scroll = true) => {
+    const t = String(text ?? '').trim().toLowerCase();
+    if (!t) return false;
+    const a = DATA.apps.find((x) => x.name.trim().toLowerCase() === t) ?? DATA.apps.find((x) => x.name.toLowerCase().includes(t));
+    $('#findmsg').textContent = a ? '' : `No app called “${String(text).trim()}”. Pick one from the list.`;
+    if (!a) return false;
+    $('#q').value = a.name.trim();
+    if (!a.active) $('#activeOnly').checked = false;
+    open = a.id;
+    render();
+    history.replaceState(null, '', `?app=${encodeURIComponent(a.name.trim())}`);
+    if (scroll) document.querySelector('#applist-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return true;
+  };
+  $('#find').addEventListener('submit', (e) => {
+    e.preventDefault();
+    showApp($('#findq').value);
+  });
+  $('#findq').addEventListener('change', () => DATA.apps.some((x) => x.name.trim() === $('#findq').value.trim()) && showApp($('#findq').value));
+  // Guide boxes whose section has nothing to show this run are left out.
+  document.querySelectorAll('#guide a').forEach((link) => {
+    const target = document.querySelector(link.getAttribute('href'));
+    if (!target || target.hidden || (target.classList.contains('viz-card') && !target.innerHTML.trim())) link.hidden = true;
+  });
+  const wanted = new URLSearchParams(location.search).get('app');
+  if (wanted) {
+    $('#findq').value = wanted;
+    showApp(wanted);
+  }
+
   $('#q').addEventListener('input', render);
   $('#activeOnly').addEventListener('change', render);
   $('#sortSel').addEventListener('change', (e) => {
