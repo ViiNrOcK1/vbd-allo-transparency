@@ -283,7 +283,7 @@ const C = describe(ctrlP, 'control: long-time users');
 // links. A 64-bit difference hash (dHash) per photo; two photos within
 // IMG_DIST bits are the same picture (re-uploads, crops, re-compression).
 const IMG_DIST = 6;
-const IMG_NEW = 3000;
+const IMG_NEW = Number(process.env.INV_IMG_NEW ?? 3000);
 const IMG_CTRL = 400;
 const urlsOf = (w) => {
   const us = [];
@@ -362,6 +362,38 @@ async function photoCheck(wallets, cap) {
   const walletsInShared = new Set(multi.flatMap((c) => c.wallets));
   const walletsChecked = new Set(ok.map((x) => x.w));
   return { photos: items.length, hashed: ok.length, walletsChecked: walletsChecked.size, crossWalletPairs: crossPairs, walletsSharingAPhoto: walletsInShared.size, sharedPct: pct(walletsInShared.size, walletsChecked.size), clusters: multi.slice(0, 60), biggest: multi.slice(0, 10).map((c) => c.wallets.length) };
+}
+// Upload stream: photo file names start with the upload time in ms. One
+// script feeding many wallets shows up as uploads from DIFFERENT wallets
+// back to back, seconds apart, all day. Count, for each new-wallet upload,
+// whether the previous upload (any wallet) came from another new wallet
+// within 5 seconds, and compare with long-time users.
+function uploadStream(wallets) {
+  const ups = [];
+  for (const w of wallets) for (const u of urlsOf(w)) {
+    const m = /\/(\d{13})_/.exec(u);
+    if (m) ups.push({ w, t: Number(m[1]) });
+  }
+  ups.sort((a, b) => a.t - b.t);
+  let close = 0;
+  let closeOther = 0;
+  for (let i = 1; i < ups.length; i++) {
+    if (ups[i].t - ups[i - 1].t <= 5000) {
+      close++;
+      if (ups[i].w !== ups[i - 1].w) closeOther++;
+    }
+  }
+  // Longest run of back-to-back uploads (≤5 s apart) and how many wallets it spans.
+  let best = { len: 0, wallets: 0, start: null };
+  let s0 = 0;
+  for (let i = 1; i <= ups.length; i++) {
+    if (i === ups.length || ups[i].t - ups[i - 1].t > 5000) {
+      const run = ups.slice(s0, i);
+      if (run.length > best.len) best = { len: run.length, wallets: new Set(run.map((x) => x.w)).size, start: new Date(run[0].t).toISOString() };
+      s0 = i;
+    }
+  }
+  return { uploads: ups.length, wallets: new Set(ups.map((x) => x.w)).size, within5sOfAnother: close, ofThoseFromAnotherWallet: closeOther, longestRun: best };
 }
 let photoNew = null;
 let photoCtrl = null;
@@ -450,11 +482,14 @@ say(`top VET funder funded ${N.topVetFunders[0]?.[1] ?? 0} new wallets; top VTHO
 say(`groups: ${groupList.length} groups hold ${inGroups} new wallets (${pct(inGroups, N.wallets)}%); biggest ${groupList.slice(0, 8).map((g) => g.length).join(', ')}`);
 say(`first paid by day: ${N.firstPaidByDay.map(([d, c]) => `${d.slice(5)} ${c}`).join(' · ')} · busiest minute ${N.busiestMinute[0]?.[1] ?? 0} wallets`);
 say(`proof: ${N.proofValuesSharedBy5Plus.length} proof values shared by 5+ new wallets (control: ${C.proofValuesSharedBy5Plus.length})`);
+const streamNew = uploadStream(newP.filter((p) => !p.error).map((p) => p.w));
+const streamCtrl = uploadStream(ctrlP.filter((p) => !p.error).map((p) => p.w));
+say(`upload stream: new wallets ${streamNew.uploads} uploads from ${streamNew.wallets} wallets, ${streamNew.ofThoseFromAnotherWallet} came within 5 s of an upload by ANOTHER wallet; longest back-to-back run ${streamNew.longestRun.len} uploads across ${streamNew.longestRun.wallets} wallets · control ${streamCtrl.uploads} uploads, ${streamCtrl.ofThoseFromAnotherWallet} within 5 s of another wallet, longest run ${streamCtrl.longestRun.len}`);
 if (photoNew) say(`photos: new wallets ${photoNew.walletsSharingAPhoto} of ${photoNew.walletsChecked} (${photoNew.sharedPct}%) share the same picture with another wallet, ${photoNew.hashed}/${photoNew.photos} photos read, biggest groups ${photoNew.biggest.join(', ')} · control ${photoCtrl.walletsSharingAPhoto} of ${photoCtrl.walletsChecked} (${photoCtrl.sharedPct}%)`);
 
 await mkdir('investigate', { recursive: true });
 await writeFile(
   OUT,
-  JSON.stringify({ app: app.name.trim(), appId, at: new Date(now * 1000).toISOString(), days: DAYS, lookbackDays: LOOKBACK_DAYS, newWallets: N, control: C, photoNew, photoCtrl, kind, linkers, groups: groupList.map((g) => ({ size: g.length, members: g })), profiles: newP }),
+  JSON.stringify({ app: app.name.trim(), appId, at: new Date(now * 1000).toISOString(), days: DAYS, lookbackDays: LOOKBACK_DAYS, newWallets: N, control: C, photoNew, photoCtrl, streamNew, streamCtrl, kind, linkers, groups: groupList.map((g) => ({ size: g.length, members: g })), profiles: newP }),
 );
 say('details written (encrypted below)');

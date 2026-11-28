@@ -15,6 +15,10 @@ on:
         description: 'App name to investigate new wallets for (output encrypted with the audit key)'
         required: false
         default: ''
+      images:
+        description: 'How many proof photos of new wallets to compare (default 3000)'
+        required: false
+        default: '3000'
 
 permissions:
   contents: read
@@ -60,6 +64,7 @@ jobs:
         timeout-minutes: 100
         env:
           APP: ${{ github.event.inputs.investigate }}
+          INV_IMG_NEW: ${{ github.event.inputs.images || '3000' }}
         run: |
           node scripts/investigate.mjs "$APP" 7
           openssl rand -hex -out investigate/key.bin 32
