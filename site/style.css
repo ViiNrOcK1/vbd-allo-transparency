@@ -231,3 +231,21 @@ table.nw td.hot { font-weight: 700; background: rgba(220, 80, 40, 0.15); }
 .viz-card, #applist-section, #checks { scroll-margin-top: 12px; }
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* Pages: a menu, one group of sections at a time. */
+.pg-off { display: none !important; }
+#charts > h2 { display: none; }
+.pages { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
+.pages .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.pages .wrap::-webkit-scrollbar { display: none; }
+.pages a { flex: none; padding: 13px 14px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; border-bottom: 2px solid transparent; white-space: nowrap; }
+.pages a:hover { color: inherit; }
+.pages a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+.pages a:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+.pagehead { margin: 22px 0 14px; }
+.pagehead h2 { margin: 0 0 4px; font-size: 24px; }
+.pagehead p { margin: 0; max-width: 75ch; }
+body:not([data-page="overview"]) .top { padding: 22px 0 14px; }
+body:not([data-page="overview"]) .top .lede, body:not([data-page="overview"]) .top .eyebrow { display: none; }
+body:not([data-page="overview"]) .top h1 { font-size: 22px; margin-bottom: 4px; }
+.viz-card, #applist-section, #checks { scroll-margin-top: 60px; }

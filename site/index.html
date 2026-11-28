@@ -32,10 +32,22 @@
     </div>
   </header>
 
+  <nav class="pages" id="pages" aria-label="Pages">
+    <div class="wrap">
+      <a href="#overview" data-page="overview">Overview</a>
+      <a href="#allocation" data-page="allocation">Allocation</a>
+      <a href="#team" data-page="team">Team money</a>
+      <a href="#users" data-page="users">Users</a>
+      <a href="#apps" data-page="apps">All apps</a>
+      <a href="#about" data-page="about">How it works</a>
+    </div>
+  </nav>
+
   <main class="wrap">
-    <section class="guide" id="guide" aria-label="What this page shows">
-      <h2>What this page shows</h2>
-      <p class="fine">Tap a box to jump there. Everything is read from public VeChain data and refreshed every 6 hours.</p>
+    <div class="pagehead" id="pagehead"><h2 id="pagetitle"></h2><p class="fine" id="pagedesc"></p></div>
+    <section class="guide" id="guide" aria-label="What the tracker shows">
+      <h2>What the tracker shows</h2>
+      <p class="fine">Tap a box to open that page. Everything is read from public VeChain data and refreshed every 6 hours.</p>
       <div class="guide-grid">
         <a href="#viz-split"><strong>Where the allocation went</strong><span>Per app: paid to users, paid to its endorsers, taken by the team, still in the pool.</span></a>
         <a href="#viz-sellers"><strong>What teams sold</strong><span>B3TR that team wallets swapped on an exchange or sent elsewhere, in US$.</span></a>
@@ -44,15 +56,15 @@
         <a href="#viz-new"><strong>New wallets per week</strong><span>Sudden jumps in first-time wallets, per app.</span></a>
         <a href="#viz-exchanges"><strong>Team money sent to exchanges</strong><span>Transfers from team wallets to Binance, Coinbase, OceanEX and others, by app.</span></a>
         <a href="#viz-networks"><strong>Multi-wallet networks</strong><span>Rewards that went to groups of linked wallets that look like one person.</span></a>
-        <a href="#applist-section"><strong>Every app in detail</strong><span>Search, sort, and tap any app for its wallets, sales and top recipients.</span></a>
-        <a href="#checks"><strong>Cross-checks</strong><span>Each number is re-read from a second place on chain and compared.</span></a>
+        <a href="#apps"><strong>Every app in detail</strong><span>Search, sort, and tap any app for its wallets, sales and top recipients.</span></a>
+        <a href="#about"><strong>Cross-checks</strong><span>Each number is re-read from a second place on chain and compared.</span></a>
       </div>
     </section>
 
     <section class="cards" id="totals" aria-label="Totals"></section>
     <section class="charts" id="charts" hidden aria-label="Charts"></section>
 
-    <details class="how">
+    <details class="how" id="how" open>
       <summary>How to read this</summary>
       <ul>
         <li><strong>Allocated</strong> — B3TR the app claimed from VeBetterDAO's allocation rounds (<code>AllocationRewardsClaimed</code>).</li>
@@ -67,8 +79,7 @@
       <p class="fine">Not financial advice and not an accusation of anyone. Team wallets are allowed to spend their share; this only shows what happened.</p>
     </details>
 
-    <h2 id="applist-section" class="sect">Every app in detail</h2>
-    <p class="fine">Tap a row to open it: team wallets, what they sold and where the rest went, top recipients, round history.</p>
+    <div id="applist-section">
     <div class="toolbar">
       <label class="search"><span class="sr">Search apps</span>
         <input id="q" type="search" placeholder="Search apps…" autocomplete="off" />
@@ -104,6 +115,7 @@
       </table>
     </div>
     <p class="fine" id="empty" hidden>No apps match.</p>
+    </div>
     <section class="checks" id="checks" hidden aria-label="Cross-checks"></section>
   </main>
 

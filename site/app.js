@@ -49,6 +49,16 @@ let sortKey = 'current';
 let sortDir = -1;
 let open = null;
 
+// The site's pages: which sections each one shows.
+const PAGES = {
+  overview: { title: '', desc: '', parts: ['#totals', '#guide'] },
+  allocation: { title: 'Allocation', desc: 'What each app received from VeBetterDAO, and how it was split between users, endorsers, the team and what is still in the pool.', parts: ['#viz-split', '#viz-rounds'] },
+  team: { title: 'Team money', desc: 'What team wallets did with their B3TR: sold, moved to other wallets, or sent to exchanges.', parts: ['#viz-sellers', '#viz-exchanges'] },
+  users: { title: 'Users', desc: 'Who the apps paid: wallets, people (linked wallets merged), brand-new wallets, and networks of linked wallets.', parts: ['#viz-users', '#viz-new', '#viz-networks'] },
+  apps: { title: 'All apps', desc: 'Every app in one table. Search or sort, then tap a row to open it: team wallets, what they sold and where the rest went, top recipients, round history.', parts: ['#applist-section'] },
+  about: { title: 'How it works', desc: 'What each number means, and the checks every update has to pass.', parts: ['#how', '#checks'] },
+};
+
 function rowsOf(apps) {
   return apps.map((a) => ({
     a,
@@ -310,8 +320,11 @@ async function main() {
     if (!a.active) $('#activeOnly').checked = false;
     open = a.id;
     render();
-    history.replaceState(null, '', `?app=${encodeURIComponent(a.name.trim())}`);
-    if (scroll) document.querySelector('#applist-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    history.replaceState(null, '', `?app=${encodeURIComponent(a.name.trim())}#apps`);
+    if (scroll) {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      document.querySelector('#applist-section')?.scrollIntoView({ block: 'start' });
+    }
     return true;
   };
   $('#find').addEventListener('submit', (e) => {
@@ -321,14 +334,39 @@ async function main() {
   $('#findq').addEventListener('change', () => DATA.apps.some((x) => x.name.trim() === $('#findq').value.trim()) && showApp($('#findq').value));
   // Guide boxes whose section has nothing to show this run are left out.
   document.querySelectorAll('#guide a').forEach((link) => {
+    if (PAGES[link.getAttribute('href').slice(1)]) return;
     const target = document.querySelector(link.getAttribute('href'));
     if (!target || target.hidden || (target.classList.contains('viz-card') && !target.innerHTML.trim())) link.hidden = true;
   });
+  // Pages (Vinny, 2026-11-28: not one long page). One file and one data
+  // load; the menu shows one group of sections at a time. Links: #users,
+  // #team … or a section's own id (#viz-users), which opens its page.
+  const showPage = (name, anchor = null) => {
+    const page = PAGES[name] ? name : 'overview';
+    for (const [p, def] of Object.entries(PAGES)) for (const sel of def.parts) document.querySelector(sel)?.classList.toggle('pg-off', p !== page);
+    document.body.dataset.page = page;
+    document.querySelectorAll('#pages a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    $('#pagetitle').textContent = PAGES[page].title;
+    $('#pagedesc').textContent = PAGES[page].desc;
+    $('#pagehead').classList.toggle('pg-off', page === 'overview');
+    const el = anchor && document.querySelector(anchor);
+    if (el) el.scrollIntoView({ block: 'start' });
+    else if (window.scrollY > $('#pages').offsetTop) $('#pages').scrollIntoView({ block: 'start' });
+  };
+  const route = () => {
+    const h = location.hash.slice(1);
+    if (PAGES[h]) return showPage(h);
+    const owner = h && Object.entries(PAGES).find(([, def]) => def.parts.includes(`#${h}`));
+    if (owner) return showPage(owner[0], `#${h}`);
+    showPage('overview');
+  };
+  window.addEventListener('hashchange', route);
   const wanted = new URLSearchParams(location.search).get('app');
   if (wanted) {
     $('#findq').value = wanted;
-    showApp(wanted);
-  }
+    showApp(wanted, false);
+    showPage('apps');
+  } else route();
 
   $('#q').addEventListener('input', render);
   $('#activeOnly').addEventListener('change', render);

@@ -570,7 +570,7 @@ export function renderCharts(data) {
   const repaintRounds = withFilter(rounds, (mode) => roundsChart(rounds, pick(mode)));
   let lastW = rounds.clientWidth;
   const onResize = () => {
-    if (Math.abs(rounds.clientWidth - lastW) < 40) return;
+    if (!rounds.clientWidth || Math.abs(rounds.clientWidth - lastW) < 40) return; // 0 = its page isn't showing
     lastW = rounds.clientWidth;
     repaintRounds();
   };
