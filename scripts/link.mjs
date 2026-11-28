@@ -59,12 +59,11 @@ async function vetTransfers(criteria, cap = 5000) {
 // All value moving in and out of a wallet: VET, VTHO, B3TR, VOT3.
 async function moves(w, cap = 5000) {
   const t = pad(w, { size: 32 });
-  const [vIn, vOut, tokIn, tokOut] = await Promise.all([
-    vetTransfers({ recipient: w }, cap),
-    vetTransfers({ sender: w }, cap),
-    thor.logs([VTHO, B3TR, VOT3].map((a) => ({ address: a, topic0: TOPIC.transfer, topic2: t })), 0, best.number),
-    thor.logs([VTHO, B3TR, VOT3].map((a) => ({ address: a, topic0: TOPIC.transfer, topic1: t })), 0, best.number),
-  ]);
+  // Token logs are not capped by the node, so count first and skip a side
+  // that is too big to hold in memory.
+  const capped = async (crit) => ((await thor.countLogs(crit, 0, best.number, 20_000)) >= 20_000 ? [] : thor.logs([crit], 0, best.number));
+  const tokSide = async (side) => (await Promise.all([VTHO, B3TR, VOT3].map((a) => capped({ address: a, topic0: TOPIC.transfer, [side]: t })))).flat();
+  const [vIn, vOut, tokIn, tokOut] = await Promise.all([vetTransfers({ recipient: w }, cap), vetTransfers({ sender: w }, cap), tokSide('topic2'), tokSide('topic1')]);
   const tok = (a) => ({ [VTHO]: 'VTHO', [B3TR]: 'B3TR', [VOT3]: 'VOT3' })[a.toLowerCase()] ?? a;
   return [
     ...vIn.map((x) => ({ dir: 'in', token: 'VET', other: String(x.sender).toLowerCase(), value: amt(x.amount), at: x.meta.blockTimestamp, tx: x.meta.txID })),
@@ -104,6 +103,19 @@ const farmDest = new Map();
 for (const m of movers) for (const s of m.sent) farmDest.set(s.to, (farmDest.get(s.to) ?? 0) + 1);
 say(`farm side: ${movers.length} wallets moved B3TR/VOT3, ${sponsors.size} gas sponsors, ${farmDest.size} destinations`);
 
+const busyCache = new Map();
+const isBusy = async (a) => {
+  if (!busyCache.has(a)) busyCache.set(a, (await vetTransfers({ recipient: a }, 1000)).length >= 1000 || (await thor.countLogs({ address: B3TR, topic0: TOPIC.transfer, topic2: pad(a, { size: 32 }) }, 0, best.number, 1000)) >= 1000);
+  return busyCache.get(a);
+};
+// Too busy to load (public gas sponsors, exchanges, services): anything with
+// 5,000+ token transfers either way.
+const tooBig = async (a) => {
+  if (await isBusy(a)) return true;
+  const t = pad(a, { size: 32 });
+  const n = await thor.countLogs({ address: VTHO, topic0: TOPIC.transfer, topic1: t }, 0, best.number, 5000);
+  return n >= 5000;
+};
 // 1. find the named wallet among everyone around the farm, by name hash
 // (the run input carries only sha256(name), first 16 hex, so the public run
 // page names no one).
@@ -117,6 +129,10 @@ const hop2 = [...[...sponsors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
 const hopMoves = new Map();
 for (const a of hop2) {
   if (a === VOT3 || (await thor.hasCode(a).catch(() => true))) continue;
+  if (await tooBig(a)) {
+    note(a, `${around.get(a)} (busy, not expanded)`);
+    continue;
+  }
   const mv = await moves(a, 3000).catch(() => []);
   hopMoves.set(a, mv);
   for (const m of mv) note(m.other, `counterparty of ${around.get(a)} ${a}`);
@@ -152,14 +168,10 @@ for (const m of pMoves) {
   if (farmDest.has(m.other)) links.direct.push({ kind: 'name ↔ farm sweep destination', farmWalletsSending: farmDest.get(m.other), ...m });
 }
 // Gas sponsors: who funded them (VET/VTHO), and do they touch the name?
-const busyCache = new Map();
-const isBusy = async (a) => {
-  if (!busyCache.has(a)) busyCache.set(a, (await vetTransfers({ recipient: a }, 1000)).length >= 1000 || (await thor.countLogs({ address: B3TR, topic0: TOPIC.transfer, topic2: pad(a, { size: 32 }) }, 0, best.number, 1000)) >= 1000);
-  return busyCache.get(a);
-};
 const pCounter = new Map();
 for (const m of pMoves) pCounter.set(m.other, (pCounter.get(m.other) ?? 0) + 1);
 for (const [s, n] of [...sponsors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+  if (await tooBig(s)) continue;
   const sm = await moves(s, 5000);
   for (const m of sm) {
     if (m.other === P) links.sponsorFunding.push({ sponsor: s, sponsorFor: n, ...m });
@@ -168,7 +180,7 @@ for (const [s, n] of [...sponsors.entries()].sort((a, b) => b[1] - a[1]).slice(0
 }
 // Two hops through farm sweep destinations (non-busy wallets only).
 for (const [d, n] of [...farmDest.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25)) {
-  if (d === VOT3 || (await thor.hasCode(d).catch(() => true)) || (await isBusy(d))) continue;
+  if (d === VOT3 || (await thor.hasCode(d).catch(() => true)) || (await tooBig(d))) continue;
   const dm = await moves(d, 3000);
   for (const m of dm) {
     if (m.other === P) links.twoHop.push({ via: d, side: `sweep destination of ${n} farm wallets`, ...m });
