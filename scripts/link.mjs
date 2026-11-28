@@ -31,9 +31,33 @@ const B3TR = MAINNET.b3tr.toLowerCase();
 const VOT3 = MAINNET.vot3.toLowerCase();
 const DAY = 86_400;
 const [, name, appName] = String(process.env.APP ?? process.argv[2] ?? '').split(':');
-const thor = createThor({ log: () => {} });
+const thorRaw = createThor({ log: () => {} });
+// The public node answers 403 when pushed too hard: wait and retry.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function retry(fn, tries = 5) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= tries - 1 || !/HTTP (403|429|5\d\d)/.test(String(e.message))) throw e;
+      await sleep(15_000 * (i + 1));
+    }
+  }
+}
+const thor = {
+  ...thorRaw,
+  bestBlock: () => retry(() => thorRaw.bestBlock()),
+  logs: (...a) => retry(() => thorRaw.logs(...a)),
+  countLogs: (...a) => retry(() => thorRaw.countLogs(...a)),
+  hasCode: (...a) => retry(() => thorRaw.hasCode(...a)),
+};
 const best = await thor.bestBlock();
-const post = (p, b) => fetch(NODE + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+const post = (p, b) =>
+  retry(async () => {
+    const r = await fetch(NODE + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+    if (!r.ok) throw new Error(`HTTP ${r.status} ${p}`);
+    return r.json();
+  });
 const call = async (fn, args) => {
   const r = await post('/accounts/*', { clauses: [{ to: RESOLVE_UTILS, value: '0x0', data: encodeFunctionData({ abi: VNS, functionName: fn, args }) }] });
   return decodeFunctionResult({ abi: VNS, functionName: fn, data: r[0].data });
@@ -89,7 +113,7 @@ for (const [at, a, r] of pc.rows) if (a === aIdx && at >= now - 7 * DAY && first
 say(`farm side: ${farm.size} new wallets`);
 
 const fromBlock = best.number - 70 * 8640;
-const farmOut = await mapLimit([...farm], 12, async (w) => {
+const farmOut = await mapLimit([...farm], 4, async (w) => {
   const t = pad(w, { size: 32 });
   const ls = await thor.logs([B3TR, VOT3].map((a) => ({ address: a, topic0: TOPIC.transfer, topic1: t })), fromBlock, best.number);
   if (!ls.length) return { w, sent: [] };
