@@ -152,6 +152,28 @@ const tooBig = async (a) => {
     return true; // the node refused even to count: far too big
   }
 };
+// 0. smart-wallet owners: farm money that goes into contract wallets (e.g.
+// veDelegate's per-user wallets) is controlled by whoever owns them. Ask each
+// contract destination for owner() / getOwner().
+const OWNER_SELS = ['0x8da5cb5b', '0x893d20e8']; // owner(), getOwner()
+const ownerOf = new Map();
+for (const [d] of farmDest) {
+  if (!(await thor.hasCode(d).catch(() => false))) continue;
+  for (const sel of OWNER_SELS) {
+    const r = await post('/accounts/*', { clauses: [{ to: d, value: '0x0', data: sel }] }).catch(() => null);
+    const out = r?.[0];
+    if (out && !out.reverted && out.data?.length >= 66) {
+      const o = '0x' + out.data.slice(26, 66).toLowerCase();
+      if (!/^0x0+$/.test(o)) {
+        ownerOf.set(d, o);
+        break;
+      }
+    }
+  }
+}
+const owners = new Map();
+for (const [d, o] of ownerOf) owners.set(o, (owners.get(o) ?? 0) + 1);
+say(`farm money into ${ownerOf.size} contract wallets with an owner; ${owners.size} distinct owners, biggest owns ${Math.max(0, ...owners.values())}`);
 // 1. find the named wallet among everyone around the farm, by name hash
 // (the run input carries only sha256(name), first 16 hex, so the public run
 // page names no one).
@@ -160,8 +182,9 @@ const hashOf = (n) => createHash('sha256').update(String(n).toLowerCase()).diges
 const around = new Map(); // address → where we saw it
 const note = (a, why) => a && !around.has(a) && around.set(a, why);
 for (const [s] of sponsors) note(s, 'farm gas sponsor');
+for (const [o, n] of owners) note(o, `owner of ${n} contract wallets the farm paid into`);
 for (const [d] of farmDest) note(d, 'farm sweep destination');
-const hop2 = [...[...sponsors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a]) => a), ...[...farmDest.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a]) => a)];
+const hop2 = [...[...owners.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a]) => a), ...[...sponsors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a]) => a), ...[...farmDest.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a]) => a)];
 const hopMoves = new Map();
 for (const a of hop2) {
   if (a === VOT3 || (await thor.hasCode(a).catch(() => true))) continue;
@@ -188,7 +211,7 @@ for (let i = 0; i < all.length; i += 50) {
 say(`${all.length} wallets around the farm checked, ${Object.keys(named).length} have a .vet name; target ${P ? 'FOUND' : 'not found'} within two hops`);
 if (!P) {
   await mkdir('investigate', { recursive: true });
-  await writeFile('investigate/out.json', JSON.stringify({ kind: 'link', found: false, app: app.name.trim(), farmSize: farm.size, movers: movers.length, sponsors: [...sponsors.entries()], topFarmDestinations: [...farmDest.entries()].slice(0, 30), named }));
+  await writeFile('investigate/out.json', JSON.stringify({ kind: 'link', found: false, owners: [...owners.entries()], ownerOf: [...ownerOf.entries()], app: app.name.trim(), farmSize: farm.size, movers: movers.length, sponsors: [...sponsors.entries()], topFarmDestinations: [...farmDest.entries()].slice(0, 30), named }));
   say('details written (encrypted below)');
   process.exit(0);
 }
@@ -239,6 +262,8 @@ await writeFile(
   JSON.stringify({
     kind: 'link',
     found: true,
+    owners: [...owners.entries()],
+    ownerOf: [...ownerOf.entries()],
     name: named[P],
     address: P,
     seenAs: around.get(P),
