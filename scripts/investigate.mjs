@@ -42,6 +42,11 @@ if (target === 'bridges') {
   await import('./bridges.mjs');
   process.exit(0);
 }
+if (String(target).startsWith('watch:')) {
+  process.env.APP = target;
+  await import('./watch.mjs');
+  process.exit(0);
+}
 if (String(target).startsWith('votes:')) {
   process.env.APP = target;
   await import('./votes.mjs');
@@ -368,7 +373,7 @@ async function photoCheck(wallets, cap) {
   const multi = [...clusters.values()].map((c) => ({ wallets: [...new Set(c.map((x) => x.w))], photos: c.map((x) => x.u) })).filter((c) => c.wallets.length >= 2).sort((a, b) => b.wallets.length - a.wallets.length);
   const walletsInShared = new Set(multi.flatMap((c) => c.wallets));
   const walletsChecked = new Set(ok.map((x) => x.w));
-  return { photos: items.length, hashed: ok.length, walletsChecked: walletsChecked.size, crossWalletPairs: crossPairs, walletsSharingAPhoto: walletsInShared.size, sharedPct: pct(walletsInShared.size, walletsChecked.size), clusters: multi.slice(0, 60), biggest: multi.slice(0, 10).map((c) => c.wallets.length) };
+  return { walletsSharingList: [...walletsInShared], photos: items.length, hashed: ok.length, walletsChecked: walletsChecked.size, crossWalletPairs: crossPairs, walletsSharingAPhoto: walletsInShared.size, sharedPct: pct(walletsInShared.size, walletsChecked.size), clusters: multi.slice(0, 60), biggest: multi.slice(0, 10).map((c) => c.wallets.length) };
 }
 // Upload stream: photo file names start with the upload time in ms. One
 // script feeding many wallets shows up as uploads from DIFFERENT wallets
