@@ -520,7 +520,7 @@ if (process.env.INV_COMPARE && photoNew) {
     const matches = [];
     for (const a of ownH)
       for (const b of farm)
-        if (pop(a.h[0] ^ b.h[0]) + pop(a.h[1] ^ b.h[1]) <= IMG_DIST) matches.push({ own: a.u, farm: b.u, wallet: b.w });
+        if (pop(a.h[0] ^ b.h[0]) + pop(a.h[1] ^ b.h[1]) <= IMG_DIST) matches.push({ own: a.u, farm: b.u, wallet: b.w, bits: pop(a.h[0] ^ b.h[0]) + pop(a.h[1] ^ b.h[1]) });
     const msOf = (u) => Number(/\/(\d{13})_/.exec(u)?.[1] ?? 0);
     const farmTimes = farm.map((x) => msOf(x.u)).filter(Boolean).sort((a, b) => a - b);
     const near = (t) => {
@@ -532,6 +532,23 @@ if (process.env.INV_COMPARE && photoNew) {
     const inStream = ownTimes.filter((t) => near(t) <= 5000).length;
     const inFarmPeriod = ownTimes.filter((t) => t >= (farmTimes[0] ?? Infinity)).length;
     compare = { wallet: P, rewards: own.length, ownPhotos: ownUrls.length, ownHashed: ownH.length, matches: matches.slice(0, 200), matchCount: matches.length, farmWalletsMatched: new Set(matches.map((m) => m.wallet)).size, ownUploadsInFarmPeriod: inFarmPeriod, ownUploadsWithin5sOfFarm: inStream };
+    // Pairs sheet for a human check: left = the named wallet's own photo,
+    // right = the farm photo it matched.
+    if (matches.length && sharp) {
+      const T = 200;
+      const pairs = matches.slice(0, 12);
+      const tiles = [];
+      for (const [i, m] of pairs.entries())
+        for (const [j, u] of [m.own, m.farm].entries()) {
+          try {
+            const r = await fetch(u);
+            if (!r.ok) continue;
+            tiles.push({ input: await sharp(Buffer.from(await r.arrayBuffer())).rotate().resize(T, T, { fit: 'cover' }).jpeg({ quality: 75 }).toBuffer(), left: j * (T + 8) + (i % 2) * (2 * T + 40), top: Math.floor(i / 2) * (T + 8) });
+          } catch {}
+        }
+      await mkdir('investigate', { recursive: true });
+      await sharp({ create: { width: 4 * T + 56, height: Math.ceil(pairs.length / 2) * (T + 8), channels: 3, background: '#ffffff' } }).composite(tiles).jpeg({ quality: 75 }).toFile('investigate/compare-sheet.jpg');
+    }
     say(`compare: the wallet has ${own.length} rewards from this app, ${ownH.length} of its own photos read; ${matches.length} of the farm's photos match its own (${compare.farmWalletsMatched} farm wallets); ${inFarmPeriod} of its uploads fall in the farm's period, ${inStream} of them within 5 s of a farm upload`);
   }
 }
