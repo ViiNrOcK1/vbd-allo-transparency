@@ -190,6 +190,9 @@ async function dossier(w) {
     topVetTo: top(outs.filter((x) => x.token === 'VET')),
     toRoleHoldersOrExchanges: top(sentTo(outs), 20),
     fromRoleHolders: top(ins.filter((x) => roles.has(x.other)), 20),
+    // Every counterparty, for the hashed targets: compared against farm lists
+    // offline (never printed).
+    ...(hashes.has(hashOf(w)) ? { counterparties: top([...ins, ...outs], 5000) } : {}),
   };
 }
 const list = [...targets];
