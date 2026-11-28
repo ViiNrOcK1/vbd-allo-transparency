@@ -19,6 +19,10 @@ on:
         description: 'How many proof photos of new wallets to compare (default 3000)'
         required: false
         default: '3000'
+      days:
+        description: 'New-wallet window in days (default 7)'
+        required: false
+        default: '7'
       compare:
         description: 'sha256(address) first 16 hex: compare that wallet own proof photos with the farm'
         required: false
@@ -71,7 +75,7 @@ jobs:
           INV_IMG_NEW: ${{ github.event.inputs.images || '3000' }}
           INV_COMPARE: ${{ github.event.inputs.compare }}
         run: |
-          node scripts/investigate.mjs "$APP" 7
+          node scripts/investigate.mjs "$APP" "${{ github.event.inputs.days || '7' }}"
           openssl rand -hex -out investigate/key.bin 32
           gzip -9 investigate/out.json
           openssl enc -aes-256-cbc -pbkdf2 -salt -in investigate/out.json.gz -out investigate/out.enc -pass file:investigate/key.bin
