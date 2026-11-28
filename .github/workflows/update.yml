@@ -82,6 +82,12 @@ jobs:
           openssl enc -aes-256-cbc -pbkdf2 -salt -in investigate/out.json.gz -out investigate/out.enc -pass file:investigate/key.bin
           openssl pkeyutl -encrypt -pubin -inkey audit/audit-public.pem -pkeyopt rsa_padding_mode:oaep -in investigate/key.bin -out investigate/key.enc
           echo "INV-KEY-BEGIN"; base64 -w0 investigate/key.enc; echo; echo "INV-KEY-END"
+          # Second recipient (the VeBetterDAO Transparency session's key). Own
+          # markers, so readers of the first key are unaffected.
+          if [ -f audit/audit-public-2.pem ]; then
+            openssl pkeyutl -encrypt -pubin -inkey audit/audit-public-2.pem -pkeyopt rsa_padding_mode:oaep -in investigate/key.bin -out investigate/key2.enc
+            echo "INV2-KEY-BEGIN"; base64 -w0 investigate/key2.enc; echo; echo "INV2-KEY-END"
+          fi
           echo "INV-DATA-BEGIN"; base64 -w 50000 investigate/out.enc; echo "INV-DATA-END"
           for f in investigate/*sheet.jpg; do
             [ -f "$f" ] || continue
@@ -101,6 +107,11 @@ jobs:
           openssl enc -aes-256-cbc -pbkdf2 -salt -in audit/sample.json -out audit/sample.enc -pass file:audit/key.bin
           openssl pkeyutl -encrypt -pubin -inkey audit/audit-public.pem -pkeyopt rsa_padding_mode:oaep -in audit/key.bin -out audit/key.enc
           echo "AUDIT-KEY-BEGIN"; base64 -w0 audit/key.enc; echo; echo "AUDIT-KEY-END"
+          if [ -f audit/audit-public-2.pem ]; then
+            openssl pkeyutl -encrypt -pubin -inkey audit/audit-public-2.pem -pkeyopt rsa_padding_mode:oaep -in audit/key.bin -out audit/key2.enc
+            echo "AUDIT2-KEY-BEGIN"; base64 -w0 audit/key2.enc; echo; echo "AUDIT2-KEY-END"
+            rm -f audit/key2.enc
+          fi
           echo "AUDIT-DATA-BEGIN"; base64 -w0 audit/sample.enc; echo; echo "AUDIT-DATA-END"
           rm -f audit/key.bin audit/sample.json
 
