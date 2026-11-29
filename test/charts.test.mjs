@@ -37,6 +37,30 @@ describe('overview charts', () => {
   });
 });
 
+describe('grant money inside what teams sold or moved', () => {
+  const E = 10n ** 18n;
+  const app = (soldB, otherB, grantB, soldUsd, otherUsd, grantUsd) => ({
+    name: 'Beach', teamWallets: ['0x1'],
+    teamWallet: { sent: { sold: String(BigInt(soldB) * E) }, grants: { total: String(BigInt(grantB) * E) } },
+    valueUsd: { sold: soldUsd, toOtherWallets: otherUsd, allocation: 100, grants: grantUsd, toOtherWalletsB3tr: { net: String(BigInt(otherB) * E) } },
+  });
+  it('colours at most the grant, counted against sales first', () => {
+    const [r] = sellerRows([app(600, 400, 800, 60, 40, 200)]);
+    expect(r.grantOutB3tr).toBe(800);
+    expect(r.grantOutPct).toBe(80);
+    expect(r.grantInSold).toBeCloseTo(60); // 80% of $100 = $80: all $60 of sales, then $20 of the rest
+    expect(r.grantInOther).toBeCloseTo(20);
+    expect(r.grantsUsd).toBe(200);
+  });
+  it('never colours more than what left, and nothing without a grant', () => {
+    const [r] = sellerRows([app(100, 0, 5000, 10, 0, 900)]);
+    expect(r.grantOutB3tr).toBe(100);
+    expect(r.grantInSold).toBeCloseTo(10);
+    const [n] = sellerRows([app(100, 0, 0, 10, 0, 0)]);
+    expect(n.grantInSold + n.grantInOther).toBe(0);
+  });
+});
+
 import { networkRows } from '../site/charts.js';
 describe('rewards to linked networks', () => {
   it('ranks apps by B3TR paid to networks and skips apps with none', () => {

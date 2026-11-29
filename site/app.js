@@ -69,6 +69,7 @@ function rowsOf(apps) {
     teamPct: a.ratios.takenByTeamPct ?? -Infinity,
     sold: b3(a.teamWallet.sent.sold),
     held: b3(a.teamWallet.balanceNow),
+    grants: b3(a.teamWallet.grants?.total ?? '0'),
   }));
 }
 
@@ -182,7 +183,13 @@ function detailHtml(a) {
       return `<a class="addr" href="${EXPLORER}${esc(w)}" target="_blank" rel="noopener">${esc(short(w))}</a>${w === a.currentTeamWallet ? ' (current)' : ''}${c ? ` (${esc(c.label)}: ${esc(c.evidence)}; confirmed by ${esc(c.confirmedBy)} — can be wrong and will be corrected)` : ''}`;
     })
     .join(', ');
-  return `<div class="dgrid">
+  const soldB = b3(a.teamWallet.sent?.sold ?? '0');
+  const otherB = b3(a.valueUsd?.toOtherWalletsB3tr?.net ?? '0');
+  const upTo = Math.min(grants, soldB + otherB);
+  const grantTop = grants > 0
+    ? `<div class="grantbox wide"><strong>Grant money: about ${fmt(grants)} B3TR${a.valueUsd?.grants ? ` (${usdTxt(a.valueUsd.grants)} when received)` : ''}</strong> came into this team wallet from VeBetterDAO grants or the DAO treasury${viaTxt ? `, partly passed on by ${viaTxt}, which received it from VeBetterDAO` : ''}, on top of its allocation.${upTo >= 1 ? ` The wallet sold ${fmt(soldB)} B3TR and sent ${fmt(otherB)} to other wallets, so <strong>up to ${fmt(upTo)} B3TR of that could be the grant</strong>. B3TR is interchangeable, so the chain can’t say which coins were sold.` : ''}</div>`
+    : '';
+  return `${grantTop}<div class="dgrid">
     <div class="dbox">
       <h3>Allocation split</h3>
       <div class="flow" aria-hidden="true">
@@ -240,7 +247,6 @@ function detailHtml(a) {
         })()}</dt><dd>${usdTxt(a.valueUsd.toOtherWallets)}</dd>
       </dl><p class="fine">Each transfer is valued at that day’s B3TR price. “Other wallets” are usually exchanges or payroll — most of it is likely sold to cover costs, but the chain can’t prove where it ended up.</p></div>` : ''}
     ${rxRows ? `<div class="dbox"><h3>Where the wallet’s B3TR came from</h3><dl class="kv">${rxRows}</dl>
-      ${grants > 0 ? `<p class="grantbox"><strong>Grant money: about ${fmt(grants)} B3TR</strong> of this came from VeBetterDAO grants or the DAO treasury${viaTxt ? `, partly passed on by ${viaTxt}, which received it from VeBetterDAO` : ''}. Grants are paid for building the app, on top of its allocation.</p>` : ''}
       <p class="fine">B3TR is interchangeable, so a sale can’t be tied to one source — “sold %” is measured against everything received.</p></div>` : ''}
     ${sales ? `<div class="dbox"><h3>Largest sales</h3><ol class="recips">${sales}</ol><p class="fine">Each is a transaction that swapped B3TR in a pool — open it to check. “Sold via” means the team sent the B3TR to another wallet that had almost no other income, and that wallet (or the next one it passed the B3TR to, followed hop by hop) swapped it within 30 days of receiving it. B3TR sent to an exchange and sold there can’t be seen on-chain, so “sold” is still a floor.</p></div>` : ''}
     ${payBoxes}

@@ -256,3 +256,14 @@ body:not([data-page="overview"]) .top h1 { font-size: 22px; margin-bottom: 4px; 
 dl.kv dt.grant, dl.kv dd.grant { color: var(--grant); font-weight: 700; }
 .grantbox { margin: 10px 0 6px; padding: 10px 12px; border-left: 3px solid var(--grant); border-radius: 6px; background: var(--grant-soft); font-size: 14px; }
 .grantbox strong { color: var(--grant); }
+
+/* Grants inside the sold/moved chart. */
+.sw.sg, .split-bar i.sg { background: var(--grant); }
+.users-row.sel { grid-template-columns: minmax(90px, 170px) 1fr 64px 60px 60px; }
+.users-row .gr { color: var(--grant); }
+.users-hd .gr { color: var(--grant); font-size: 11px; }
+.grant-t { color: var(--grant); }
+@media (max-width: 520px) {
+  .users-row.sel { grid-template-columns: minmax(60px, 24%) 1fr 48px 46px 46px; gap: 4px; font-size: 11px; }
+}
+.grantbox.wide { margin: 0 0 12px; }

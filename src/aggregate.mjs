@@ -236,6 +236,25 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       otherUnpriced += (d.unpriced * net) / out;
     }
     const otherUsd = { total: Math.round(otherTotal), unpriced: otherUnpriced };
+    // Grants in US$ on the day each one arrived (Vinny, 2026-11-28: show the
+    // grant next to what the team sold). Same parts as grantsTotal: direct
+    // grant transfers, the VOT3 grant as far as it was converted (dated by the
+    // conversions), and each forwarding wallet's transfers scaled to the part
+    // counted as grant.
+    const ins = myWallets.flatMap((w) => wallets[w]?.inflows ?? []);
+    const scaled = (fs, part, whole) => {
+      if (part <= ZERO || whole <= ZERO) return { total: 0, unpriced: ZERO };
+      const d = dollars(fs.map((f) => [f.value, f.at]));
+      const k = Number((part * 1_000_000n) / whole) / 1_000_000;
+      return { total: d.total * k, unpriced: (d.unpriced * part) / whole };
+    };
+    const vot3Counted = directVot3 < received.from_vot3 ? directVot3 : received.from_vot3;
+    const grantParts = [
+      dollars(ins.filter((f) => f.kind === 'grants_dao').map((f) => [f.value, f.at])),
+      scaled(ins.filter((f) => f.kind === 'from_vot3'), vot3Counted, received.from_vot3),
+      ...via.map((v) => scaled(ins.filter((f) => isOther(f.kind) && f.from?.toLowerCase() === v.address), v.counted, v.forwarded)),
+    ];
+    const grantsUsd = { total: Math.round(grantParts.reduce((t, d) => t + d.total, 0)), unpriced: grantParts.reduce((t, d) => t + d.unpriced, ZERO) };
     const valueUsd = {
       allocation: allocUsd.total,
       takenGross: shareUsd.total + withdrawnUsd.total + Math.round(toOwnTeamUsd),
@@ -244,10 +263,12 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       toEndorsers: Math.round(toEndorsersUsd),
       sold: soldUsd.total,
       toOtherWallets: otherUsd.total,
+      /** Grants / DAO money the team wallet received, at each day's price. */
+      grants: grantsUsd.total,
       /** B3TR to other wallets/contracts: gross, and net of what each address sent back. */
       toOtherWalletsB3tr: { gross: otherGrossB3tr.toString(), net: otherNetB3tr.toString() },
       /** B3TR moved on days with no known price (before pools traded). */
-      unpricedB3tr: [allocUsd, withdrawnUsd, soldUsd, otherUsd].reduce((a, x) => a + x.unpriced, ZERO).toString(),
+      unpricedB3tr: [allocUsd, withdrawnUsd, soldUsd, otherUsd, grantsUsd].reduce((a, x) => a + x.unpriced, ZERO).toString(),
     };
 
     return {

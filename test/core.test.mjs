@@ -335,6 +335,33 @@ describe('inflows (grants are not allocation)', () => {
     expect(s.apps[0].ratios.grantsShareOfReceiptsPct).toBe(83.3);
   });
 
+  it('values grants in US$ on the day they arrived, counting only the grant part', () => {
+    const FOUNDER = '0x' + '3'.repeat(40);
+    const s = summarize({
+      apps: [{ id: A, name: 'Beach', active: true, teamWallet: W1, teamAllocationPercentage: 0 }],
+      claims: [],
+      deposits: [],
+      withdrawals: [],
+      poolBalances: {},
+      wallets: {
+        [W1]: {
+          balance: 0n,
+          inflows: [
+            { from: MAINNET.treasury.toLowerCase(), value: 100n * E18, kind: 'grants_dao', at: 1 }, // $0.50 → $50
+            { from: FOUNDER, value: 800n * E18, kind: 'other_wallet', at: 2 }, // $0.10; 600 of 800 is grant → $60
+            { from: MAINNET.vot3.toLowerCase(), value: 400n * E18, kind: 'from_vot3', at: 3 }, // $0.20; all 400 grant → $80
+          ],
+          outflows: [],
+        },
+      },
+      xAllocationPool: MAINNET.xAllocationPool,
+      grantsTo: { [FOUNDER]: { b3tr: 600n * E18, vot3: 0n }, [W1]: { b3tr: 0n, vot3: 500n * E18 } },
+      priceAt: (t) => ({ 1: 0.5, 2: 0.1, 3: 0.2 })[t],
+    });
+    expect(s.apps[0].teamWallet.grants.total).toBe((1100n * E18).toString());
+    expect(s.apps[0].valueUsd.grants).toBe(190);
+  });
+
   it('B3TR an address sent back cancels what went to it (other wallets are net per address)', () => {
     const FOUNDER = '0x' + '3'.repeat(40);
     const STRANGER = '0x' + '7'.repeat(40);
