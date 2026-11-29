@@ -249,3 +249,10 @@ body:not([data-page="overview"]) .top { padding: 22px 0 14px; }
 body:not([data-page="overview"]) .top .lede, body:not([data-page="overview"]) .top .eyebrow { display: none; }
 body:not([data-page="overview"]) .top h1 { font-size: 22px; margin-bottom: 4px; }
 .viz-card, #applist-section, #checks { scroll-margin-top: 60px; }
+
+/* Grant money: its own colour everywhere (Vinny, 2026-11-28). */
+:root { --grant: #c58bff; --grant-soft: #1d1230; }
+.tag.grant { background: var(--grant-soft); color: var(--grant); border: 1px solid var(--grant); }
+dl.kv dt.grant, dl.kv dd.grant { color: var(--grant); font-weight: 700; }
+.grantbox { margin: 10px 0 6px; padding: 10px 12px; border-left: 3px solid var(--grant); border-radius: 6px; background: var(--grant-soft); font-size: 14px; }
+.grantbox strong { color: var(--grant); }

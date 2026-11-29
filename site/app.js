@@ -147,9 +147,9 @@ function detailHtml(a) {
     .join('');
   const rx = a.teamWallet.received ?? {};
   const rxRows = Object.entries(IN_LABEL)
-    .map(([k, label]) => [label, b3(rx[k])])
+    .map(([k, label]) => [label, b3(rx[k]), k])
     .filter(([, v]) => v > 0)
-    .map(([label, v]) => `<dt>${esc(label)}</dt><dd>${fmt(v)}</dd>`)
+    .map(([label, v, k]) => `<dt${k === 'grants_dao' ? ' class="grant"' : ''}>${esc(label)}</dt><dd${k === 'grants_dao' ? ' class="grant"' : ''}>${fmt(v)}</dd>`)
     .join('');
   const g = a.teamWallet.grants ?? { total: rx.grants_dao ?? '0', via: [] };
   const grants = b3(g.total);
@@ -240,7 +240,8 @@ function detailHtml(a) {
         })()}</dt><dd>${usdTxt(a.valueUsd.toOtherWallets)}</dd>
       </dl><p class="fine">Each transfer is valued at that day’s B3TR price. “Other wallets” are usually exchanges or payroll — most of it is likely sold to cover costs, but the chain can’t prove where it ended up.</p></div>` : ''}
     ${rxRows ? `<div class="dbox"><h3>Where the wallet’s B3TR came from</h3><dl class="kv">${rxRows}</dl>
-      <p class="fine">${grants > 0 ? `<strong>About ${fmt(grants)} B3TR of this was grant / DAO funding</strong>${viaTxt ? `, partly passed on by ${viaTxt}, which received it from VeBetterDAO` : ''}. ` : ''}B3TR is interchangeable, so a sale can’t be tied to one source — “sold %” is measured against everything received.</p></div>` : ''}
+      ${grants > 0 ? `<p class="grantbox"><strong>Grant money: about ${fmt(grants)} B3TR</strong> of this came from VeBetterDAO grants or the DAO treasury${viaTxt ? `, partly passed on by ${viaTxt}, which received it from VeBetterDAO` : ''}. Grants are paid for building the app, on top of its allocation.</p>` : ''}
+      <p class="fine">B3TR is interchangeable, so a sale can’t be tied to one source — “sold %” is measured against everything received.</p></div>` : ''}
     ${sales ? `<div class="dbox"><h3>Largest sales</h3><ol class="recips">${sales}</ol><p class="fine">Each is a transaction that swapped B3TR in a pool — open it to check. “Sold via” means the team sent the B3TR to another wallet that had almost no other income, and that wallet (or the next one it passed the B3TR to, followed hop by hop) swapped it within 30 days of receiving it. B3TR sent to an exchange and sold there can’t be seen on-chain, so “sold” is still a floor.</p></div>` : ''}
     ${payBoxes}
     ${recips ? `<div class="dbox"><h3>Largest recipients</h3>
@@ -267,7 +268,8 @@ function render() {
       const soldPct = a.ratios.soldPctOfTeamReceipts;
       const u = DATA.users?.apps?.[a.id.toLowerCase()];
       const conc = u?.topReceiver90 && u.topReceiver90.sharePct >= 50 && u.b3tr90 >= 1000;
-      const tags = `${a.sharedWalletWith.length ? '<span class="tag">shared wallet</span>' : ''}${a.active ? '' : '<span class="tag off">inactive</span>'}${conc ? `<span class="tag" title="One wallet received ${u.topReceiver90.sharePct}% of this app’s rewards in the last 90 days">1 wallet: ${u.topReceiver90.sharePct}% of rewards</span>` : ''}`;
+      const grantB3 = b3(a.teamWallet.grants?.total ?? a.teamWallet.received?.grants_dao ?? '0');
+      const tags = `${grantB3 >= 1 ? `<span class="tag grant" title="This app’s team wallet received about ${fmt(grantB3)} B3TR in grants or DAO treasury money, on top of its allocation. Open the row for details.">grant: ${fmt(grantB3)}</span>` : ''}${a.sharedWalletWith.length ? '<span class="tag">shared wallet</span>' : ''}${a.active ? '' : '<span class="tag off">inactive</span>'}${conc ? `<span class="tag" title="One wallet received ${u.topReceiver90.sharePct}% of this app’s rewards in the last 90 days">1 wallet: ${u.topReceiver90.sharePct}% of rewards</span>` : ''}`;
       const usersLine = DATA.users ? ` · ${fmt(u?.users30 ?? 0)} wallets paid in 30 days` : '';
       const main = `<tr class="row" data-id="${esc(a.id)}" tabindex="0" aria-expanded="${open === a.id}">
         <td class="l"><strong>${esc(a.name)}</strong>${tags}<span class="sub">${a.rounds} rounds${a.lastRound ? ` · last: ${fmt(b3((a.perRound.find((r) => r.round === a.lastRound) ?? { total: '0' }).total))} in #${a.lastRound}` : ''}${usersLine}</span></td>
