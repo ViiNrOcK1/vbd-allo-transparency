@@ -23,7 +23,7 @@ const shareTxt = (p) => (p < 1 ? 'under 1%' : `${Math.round(p)}%`);
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 const KIND_LABEL = {
-  sold: 'Sold (swap in a B3TR pool)',
+  sold: 'Sold for another token (swap in a B3TR pool)',
   liquidity: 'Added to a B3TR pool (liquidity)',
   rewards_pool: 'Back into the rewards pool',
   vot3: 'Converted to VOT3',
@@ -104,8 +104,8 @@ function renderTotals(d) {
       const net = b3(t.toTeams) + b3(t.withdrawnByTeams) - b3(t.depositsByTeams ?? '0');
       return ['Taken by teams (net)', fmt(net) + ' B3TR', `${allocated ? ((net / allocated) * 100).toFixed(1) : '—'}% of allocations · ≈${usdTxt(Number(t.takenNetUsd ?? 0))} at the time · withdrew ${fmt(b3(t.withdrawnByTeams))}, put back ${fmt(b3(t.depositsByTeams ?? '0'))}`];
     })(),
-    ['Sold by teams (proven)', fmt(b3(t.sold)) + ' B3TR', `≈${usdTxt(Number(t.soldUsd ?? 0))} when sold · swapped in B3TR pools`],
-    ['Moved to other wallets', usdTxt(Number(t.toOtherWalletsUsd ?? 0)), 'value when moved · usually exchanges or payroll — most likely sold for expenses'],
+    ['Sold by teams (proven)', fmt(b3(t.sold)) + ' B3TR', `≈${usdTxt(Number(t.soldUsd ?? 0))} when sold · swapped for VET or other tokens in B3TR pools · not the same as cashed out`],
+    ['Moved to other wallets', usdTxt(Number(t.toOtherWalletsUsd ?? 0)), 'value when moved · exchanges, payroll or other wallets · the chain can’t show what happened next'],
   ];
   $('#totals').innerHTML = cards
     .map(([k, v, s]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`)
@@ -171,7 +171,7 @@ function detailHtml(a) {
       return `<div class="dbox"><h3>${esc(p.label)} wallet</h3><dl class="kv">
         <dt>Wallet</dt><dd><a class="addr" href="${EXPLORER}${esc(p.wallet)}" target="_blank" rel="noopener">${esc(short(p.wallet))}</a></dd>
         <dt>Received from users</dt><dd>${fmt(b3(p.received))} B3TR</dd>
-        <dt>Sold (proven swaps)</dt><dd>${fmt(b3(p.sold))} B3TR · ${usdTxt(p.soldUsd)}</dd>
+        <dt>Sold for another token (proven swaps)</dt><dd>${fmt(b3(p.sold))} B3TR · ${usdTxt(p.soldUsd)}</dd>
         <dt>Sent to other wallets</dt><dd>${fmt(b3(p.toOtherWallets))} B3TR</dd>
         <dt>Holding now</dt><dd>${fmt(b3(p.balanceNow))} B3TR</dd>
       </dl>${ps ? `<ol class="recips">${ps}</ol>` : ''}<p class="fine">Users pay the app here directly (confirmed by ${esc(p.confirmedBy)}). It isn’t DAO allocation money, so it’s not in the team totals above, but what the app sells from it is shown.</p></div>`;
@@ -240,12 +240,12 @@ function detailHtml(a) {
         <dt>Allocation, when received</dt><dd>${usdTxt(a.valueUsd.allocation)}</dd>
         <dt>Taken by team, net</dt><dd>${usdTxt(a.valueUsd.takenNet)}</dd>
         ${a.valueUsd.putBack ? `<dt>…withdrawn ${usdTxt(a.valueUsd.takenGross)}, put back</dt><dd>${usdTxt(a.valueUsd.putBack)}</dd>` : ''}
-        <dt>Sold (proven swaps)</dt><dd>${usdTxt(a.valueUsd.sold)}</dd>
+        <dt>Sold for another token (proven swaps)</dt><dd>${usdTxt(a.valueUsd.sold)}</dd>
         <dt>Sent to other wallets${(() => {
           const ow = a.valueUsd.toOtherWalletsB3tr;
           return ow && ow.gross !== ow.net ? ` <span class="sub">(net of ${fmt(b3(ow.gross) - b3(ow.net))} B3TR the same addresses sent back)</span>` : '';
         })()}</dt><dd>${usdTxt(a.valueUsd.toOtherWallets)}</dd>
-      </dl><p class="fine">Each transfer is valued at that day’s B3TR price. “Other wallets” are usually exchanges or payroll — most of it is likely sold to cover costs, but the chain can’t prove where it ended up.</p></div>` : ''}
+      </dl><p class="fine">Each transfer is valued at that day’s B3TR price. “Sold” means B3TR was swapped for another token (usually VET) — that’s sell pressure on B3TR, but it isn’t proof of cashing out. Cashing out only shows when the money reaches an exchange (see “Sent to exchanges”). “Other wallets” can be exchanges, payroll or other team wallets; the chain can’t prove where it ended up.</p></div>` : ''}
     ${rxRows ? `<div class="dbox"><h3>Where the wallet’s B3TR came from</h3><dl class="kv">${rxRows}</dl>
       <p class="fine">B3TR is interchangeable, so a sale can’t be tied to one source — “sold %” is measured against everything received.</p></div>` : ''}
     ${sales ? `<div class="dbox"><h3>Largest sales</h3><ol class="recips">${sales}</ol><p class="fine">Each is a transaction that swapped B3TR in a pool — open it to check. “Sold via” means the team sent the B3TR to another wallet that had almost no other income, and that wallet (or the next one it passed the B3TR to, followed hop by hop) swapped it within 30 days of receiving it. B3TR sent to an exchange and sold there can’t be seen on-chain, so “sold” is still a floor.</p></div>` : ''}

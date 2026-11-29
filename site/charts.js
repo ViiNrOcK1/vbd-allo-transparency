@@ -295,7 +295,7 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
   const totalSold = all.reduce((t, r) => t + r.sold, 0);
   const totalOther = all.reduce((t, r) => t + r.other, 0);
   el.innerHTML = `<div class="viz-head"><h3>Sold or moved out by team wallets — all time, in US$ at each day’s price</h3></div>
-    <div class="viz-legend"><span><span class="sw sg"></span>Grant money (up to)</span><span><span class="sw s2"></span>Sold (proven swaps)</span><span><span class="sw s4"></span>Sent to other wallets (usually exchanges or payroll)</span></div>
+    <div class="viz-legend"><span><span class="sw sg"></span>Grant money (up to)</span><span><span class="sw s2"></span>Sold for another token (proven swaps)</span><span><span class="sw s4"></span>Sent to other wallets</span></div>
     <div class="users-row sel users-hd" aria-hidden="true"><span></span><span></span><span class="v">Total</span><span class="v gr">Grants</span><span class="sh">Allocated</span></div>
     <div class="users-rows">${rows
       .map((r) => {
@@ -313,7 +313,7 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
         </div>`;
       })
       .join('')}</div>
-    <p class="fine">Dollars, not B3TR: each transfer is valued at that day’s B3TR price (hover a row for the B3TR amounts). B3TR was worth far more in early 2025 than now, so a big B3TR sale this year can be a small dollar figure. All apps: ${usd(totalSold)} sold in proven swaps, ${usd(totalOther)} sent to other wallets. “Sold” only counts swaps we can prove on-chain, so it’s a floor. <strong class="grant-t">Violet</strong> is grant money: the Grants column is what the team wallet received in grants or DAO treasury money (on top of its allocation), valued on the day it arrived, and the violet part of the bar is how much of what left could be that grant. B3TR is interchangeable, so the chain can’t say which coins were sold; violet is “up to”, never more than the grant. Apps that share one team wallet are one row. Moving B3TR out isn’t wrong in itself — teams pay real costs — this just shows the size.</p>`;
+    <p class="fine">Dollars, not B3TR: each transfer is valued at that day’s B3TR price (hover a row for the B3TR amounts). B3TR was worth far more in early 2025 than now, so a big B3TR sale this year can be a small dollar figure. All apps: ${usd(totalSold)} sold in proven swaps, ${usd(totalOther)} sent to other wallets. “Sold” only counts swaps we can prove on-chain, so it’s a floor. It means B3TR was swapped for another token (usually VET), not that anyone cashed out; money reaching exchanges is shown in its own chart. <strong class="grant-t">Violet</strong> is grant money: the Grants column is what the team wallet received in grants or DAO treasury money (on top of its allocation), valued on the day it arrived, and the violet part of the bar is how much of what left could be that grant. B3TR is interchangeable, so the chain can’t say which coins were sold; violet is “up to”, never more than the grant. Apps that share one team wallet are one row. Moving B3TR out isn’t wrong in itself — teams pay real costs — this just shows the size.</p>`;
   showAllButton(el, all.length, state, repaint);
 }
 
