@@ -193,6 +193,27 @@ describe('summarize', () => {
     expect(s.totals.withdrawnByTeams).toBe((100n * E18).toString());
   });
 
+  it('DBA top-ups are DAO money, not the team putting B3TR back', () => {
+    const DBA = MAINNET.dbaPool.toLowerCase();
+    // Beta: 200 allocated, plus 50 from the DBA pool and 5 from its own team.
+    const dbaDeposits = [...deposits, { appId: B, amount: 50n * E18, depositor: DBA }, { appId: B, amount: 5n * E18, depositor: W2 }];
+    const balances = { ...poolBalances, [B]: 55n * E18 };
+    const withDba = summarize({ apps, claims, deposits: dbaDeposits, withdrawals, poolBalances: balances, wallets, xAllocationPool: MAINNET.xAllocationPool, dbaPool: MAINNET.dbaPool });
+    const b = withDba.apps.find((x) => x.id === B);
+    expect(b.rewardsPool.depositsFromDBA).toBe((50n * E18).toString());
+    expect(b.rewardsPool.depositsByTeam).toBe((5n * E18).toString());
+    expect(withDba.totals.dbaToApps).toBe((50n * E18).toString());
+    // 255 in, 55 left → 200 paid. Shares are of the 250 VeBetterDAO put in.
+    expect(b.ratios.paidOutAllPct).toBe(80);
+    expect(b.ratios.putBackByTeamPct).toBe(2);
+    expect(b.ratios.takenByTeamPct).toBe(-2);
+    // users + taken (net) + still in pool = allocation + DBA, exactly.
+    expect(b.ratios.paidOutAllPct + b.ratios.takenByTeamPct + b.ratios.stillInPoolPct).toBeCloseTo(100, 5);
+    // Without the DBA address the old reading (all of it "team") is what you get.
+    const old = summarize({ apps, claims, deposits: dbaDeposits, withdrawals, poolBalances: balances, wallets, xAllocationPool: MAINNET.xAllocationPool });
+    expect(old.apps.find((x) => x.id === B).rewardsPool.depositsByTeam).toBe((55n * E18).toString());
+  });
+
   it('flags apps that share a team wallet', () => {
     const shared = summarize({
       apps: [apps[0], { ...apps[1], teamWallet: W1 }],

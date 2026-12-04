@@ -1254,6 +1254,7 @@ async function main() {
     poolBalances,
     wallets,
     xAllocationPool: MAINNET.xAllocationPool,
+    dbaPool: MAINNET.dbaPool,
     priceAt,
     extraWallets: CONFIRMED_TEAM_WALLETS,
   });

@@ -22,8 +22,13 @@ export function pct(part, whole) {
  * @param {Record<string,{balance:bigint,outflows:{to:string,value:bigint,kind:string}[]}>} input.wallets lower-case wallet → flows
  * @param {string} input.xAllocationPool
  */
-export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, extraWallets = [] }) {
+export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, dbaPool = '', grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, extraWallets = [] }) {
   const xap = xAllocationPool.toLowerCase();
+  // VeBetterDAO's Dynamic Base Allocation pool also deposits into apps'
+  // rewards pools. That is DAO money, not a team topping its pool up
+  // (found 2026-12-04: B3TR BEACH's 4,751 "team top-up" was all DBA).
+  const dba = dbaPool.toLowerCase();
+  const fromDao = (d) => d.depositor.toLowerCase() === xap || (dba !== '' && d.depositor.toLowerCase() === dba);
   // Dollars at the time: each amount × the B3TR price on the day it moved.
   const usd = (wei, ts) => {
     const p = priceAt(ts);
@@ -101,6 +106,11 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
 
     const depositsTotal = sum(myDeposits.map((d) => d.amount));
     const depositsFromAllocation = sum(myDeposits.filter((d) => d.depositor.toLowerCase() === xap).map((d) => d.amount));
+    const depositsFromDBA = dba ? sum(myDeposits.filter((d) => d.depositor.toLowerCase() === dba).map((d) => d.amount)) : ZERO;
+    const depositsByTeam = depositsTotal - depositsFromAllocation - depositsFromDBA;
+    // Everything VeBetterDAO put into this app: its allocation plus DBA top-ups.
+    // The pool ratios below are shares of this, so they still add up to 100%.
+    const fromVbdTotal = allocation.total + depositsFromDBA;
     const withdrawnByTeam = sum(myWithdrawals.map((w) => w.amount));
     const balanceNow = poolBalances[app.id] ?? ZERO;
     // B3TR leaves the X2EarnRewardsPool only by distributeReward (to users) or
@@ -196,7 +206,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     const allocUsd = dollars(myClaims.map((c) => [c.total, c.at]));
     const shareUsd = dollars(myClaims.map((c) => [c.toTeam, c.at]));
     const withdrawnUsd = dollars(myWithdrawals.map((w) => [w.amount, w.at]));
-    const putBackUsd = dollars(myDeposits.filter((d) => d.depositor.toLowerCase() !== xap).map((d) => [d.amount, d.at]));
+    const putBackUsd = dollars(myDeposits.filter((d) => !fromDao(d)).map((d) => [d.amount, d.at]));
     const outs = myWallets.flatMap((w) => wallets[w]?.outflows ?? []);
     const soldUsd = dollars(outs.filter((f) => f.kind === 'sold').map((f) => [f.value, f.at, f.usd]));
     // "Other wallets" is NET per address: B3TR that the same address sent back
@@ -306,7 +316,9 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       rewardsPool: str({
         deposits: depositsTotal,
         depositsFromAllocation,
-        depositsByTeam: depositsTotal - depositsFromAllocation,
+        /** VeBetterDAO's Dynamic Base Allocation top-ups: DAO money, not the team's. */
+        depositsFromDBA,
+        depositsByTeam,
         withdrawnByTeam,
         balanceNow,
         paidToUsers,
@@ -348,10 +360,12 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       },
       ratios: {
         // Users only: excludes rewards to its own team wallets and endorsers.
-        paidToUsersPctOfAllocation: pct(paidToRealUsers, allocation.total),
-        paidOutAllPct: pct(paidToUsers, allocation.total),
-        toEndorsersPct: pct(toEndorsers, allocation.total),
-        toOwnTeamAsRewardsPct: pct(toOwnTeam, allocation.total),
+        // Shares of everything VeBetterDAO put in (allocation + DBA top-ups);
+        // equal to shares of the allocation for apps that got no DBA.
+        paidToUsersPctOfAllocation: pct(paidToRealUsers, fromVbdTotal),
+        paidOutAllPct: pct(paidToUsers, fromVbdTotal),
+        toEndorsersPct: pct(toEndorsers, fromVbdTotal),
+        toOwnTeamAsRewardsPct: pct(toOwnTeam, fromVbdTotal),
         // Sold as a share of ALL B3TR the wallet received (falls back to the
         // VeBetterDAO receipts when inflows weren't read).
         soldPctOfTeamReceipts: pct(sent.sold, receivedExternal > ZERO ? receivedExternal : groupReceived),
@@ -368,10 +382,12 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         // Net can be negative: the team added more than it took.
         // Net taken now includes rewards the app paid to its own team wallets.
         //   users + endorsers + taken (net) + still in pool = allocation (100%)
-        takenByTeamPct: pct(receivedFromVbd + toOwnTeam - (depositsTotal - depositsFromAllocation), allocation.total),
-        takenByTeamGrossPct: pct(receivedFromVbd + toOwnTeam, allocation.total),
-        putBackByTeamPct: pct(depositsTotal - depositsFromAllocation, allocation.total),
-        stillInPoolPct: pct(balanceNow, allocation.total),
+        // DBA top-ups are DAO money, not "put back" by the team (2026-12-04):
+        //   users + endorsers + taken (net) + still in pool = allocation + DBA (100%)
+        takenByTeamPct: pct(receivedFromVbd + toOwnTeam - depositsByTeam, fromVbdTotal),
+        takenByTeamGrossPct: pct(receivedFromVbd + toOwnTeam, fromVbdTotal),
+        putBackByTeamPct: pct(depositsByTeam, fromVbdTotal),
+        stillInPoolPct: pct(balanceNow, fromVbdTotal),
       },
     };
   });
@@ -391,6 +407,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     toTeams: sum(out.map((a) => BigInt(a.allocation.toTeam))),
     withdrawnByTeams: sum(out.map((a) => BigInt(a.rewardsPool.withdrawnByTeam))),
     depositsByTeams: sum(out.map((a) => BigInt(a.rewardsPool.depositsByTeam))),
+    dbaToApps: sum(out.map((a) => BigInt(a.rewardsPool.depositsFromDBA))),
     paidToUsers: sum(out.map((a) => BigInt(a.rewardsPool.paidToRealUsers))),
     paidOutAll: sum(out.map((a) => BigInt(a.rewardsPool.paidToUsers))),
     toEndorsers: sum(out.map((a) => BigInt(a.rewardsPool.toEndorsers))),

@@ -95,14 +95,18 @@ function takenCell(a) {
 function renderTotals(d) {
   const t = d.totals;
   const allocated = b3(t.allocated);
+  // Shares below are of everything VeBetterDAO put into apps: allocations + DBA top-ups.
+  const dbaIn = b3(t.dbaToApps ?? '0');
+  const base = allocated + dbaIn;
+  const ofBase = dbaIn > 0 ? 'of allocations + DBA top-ups' : 'of allocations';
   const cards = [
     [`Round #${t.currentRound} to apps`, fmt(b3(t.currentRoundToApps)) + ' B3TR', `${t.currentRoundApps} apps · ${fmt(b3(t.currentRoundToTeams))} of it to team wallets`],
-    ['Allocated to apps', fmt(allocated) + ' B3TR', `${d.apps.filter((a) => a.rounds > 0).length} apps, all rounds · ≈${usdTxt(Number(t.allocatedUsd ?? 0))} when received`],
-    ['Paid to users', fmt(b3(t.paidToUsers)) + ' B3TR', `${allocated ? ((b3(t.paidToUsers) / allocated) * 100).toFixed(1) : '—'}% of allocations · not counting rewards apps paid to their own team or endorsers`],
-    ['Paid to endorsers', fmt(b3(t.toEndorsers ?? '0')) + ' B3TR', `${allocated ? ((b3(t.toEndorsers ?? '0') / allocated) * 100).toFixed(1) : '—'}% of allocations · ≈${usdTxt(Number(t.toEndorsersUsd ?? 0))} at the time · rewards apps paid to wallets that endorse them`],
+    ['Allocated to apps', fmt(allocated) + ' B3TR', `${d.apps.filter((a) => a.rounds > 0).length} apps, all rounds · ≈${usdTxt(Number(t.allocatedUsd ?? 0))} when received${dbaIn > 0 ? ` · plus ${fmt(dbaIn)} in VeBetterDAO DBA top-ups to apps' rewards pools` : ''}`],
+    ['Paid to users', fmt(b3(t.paidToUsers)) + ' B3TR', `${base ? ((b3(t.paidToUsers) / base) * 100).toFixed(1) : '—'}% ${ofBase} · not counting rewards apps paid to their own team or endorsers`],
+    ['Paid to endorsers', fmt(b3(t.toEndorsers ?? '0')) + ' B3TR', `${base ? ((b3(t.toEndorsers ?? '0') / base) * 100).toFixed(1) : '—'}% ${ofBase} · ≈${usdTxt(Number(t.toEndorsersUsd ?? 0))} at the time · rewards apps paid to wallets that endorse them`],
     (() => {
       const net = b3(t.toTeams) + b3(t.withdrawnByTeams) - b3(t.depositsByTeams ?? '0');
-      return ['Taken by teams (net)', fmt(net) + ' B3TR', `${allocated ? ((net / allocated) * 100).toFixed(1) : '—'}% of allocations · ≈${usdTxt(Number(t.takenNetUsd ?? 0))} at the time · withdrew ${fmt(b3(t.withdrawnByTeams))}, put back ${fmt(b3(t.depositsByTeams ?? '0'))}`];
+      return ['Taken by teams (net)', fmt(net) + ' B3TR', `${base ? ((net / base) * 100).toFixed(1) : '—'}% ${ofBase} · ≈${usdTxt(Number(t.takenNetUsd ?? 0))} at the time · withdrew ${fmt(b3(t.withdrawnByTeams))}, put back ${fmt(b3(t.depositsByTeams ?? '0'))}`];
     })(),
     ['Sold by teams (proven)', fmt(b3(t.sold)) + ' B3TR', `≈${usdTxt(Number(t.soldUsd ?? 0))} when sold · swapped for VET or other tokens in B3TR pools · not the same as cashed out`],
     ['Moved to other wallets', usdTxt(Number(t.toOtherWalletsUsd ?? 0)), 'value when moved · exchanges, payroll or other wallets · the chain can’t show what happened next'],
@@ -207,6 +211,7 @@ function detailHtml(a) {
       <h3>Rewards pool</h3>
       <dl class="kv">
         <dt>Deposited</dt><dd>${fmt(b3(pool.deposits))}</dd>
+        ${b3(pool.depositsFromDBA ?? '0') > 0 ? `<dt>…of which VeBetterDAO DBA top-ups</dt><dd>${fmt(b3(pool.depositsFromDBA))}</dd>` : ''}
         <dt>…of which topped up by team</dt><dd>${fmt(b3(pool.depositsByTeam))}</dd>
         <dt>Paid to users</dt><dd>${fmt(b3(pool.paidToRealUsers ?? pool.paidToUsers))}</dd>
         ${b3(pool.toEndorsers ?? '0') > 0 ? `<dt>Paid to its endorsers (${a.endorsers?.paid ?? 0} of ${a.endorsers?.wallets ?? 0})</dt><dd>${fmt(b3(pool.toEndorsers))}</dd>` : ''}
@@ -281,7 +286,7 @@ function render() {
         <td class="l"><strong>${esc(a.name)}</strong>${tags}<span class="sub">${a.rounds} rounds${a.lastRound ? ` · last: ${fmt(b3((a.perRound.find((r) => r.round === a.lastRound) ?? { total: '0' }).total))} in #${a.lastRound}` : ''}${usersLine}</span></td>
         <td data-label="Round #${DATA.totals.currentRound}">${current < 0 ? '—' : fmt(current)}</td>
         <td data-label="All-time allocated">${fmt(allocated)}</td>
-        <td data-label="Paid to users" title="Paid to users + paid to its endorsers + taken by team + still in the pool = 100% of the allocation">${pctTxt(paidPct < 0 ? null : paidPct)}<span class="pctbar"><i style="width:${Math.max(0, Math.min(100, paidPct))}%"></i></span>${a.ratios.toEndorsersPct ? `<span class="sub">+ ${a.ratios.toEndorsersPct}% to its endorsers</span>` : ''}${a.ratios.stillInPoolPct ? `<span class="sub">${a.ratios.stillInPoolPct}% still in pool</span>` : ''}</td>
+        <td data-label="Paid to users" title="Paid to users + paid to its endorsers + taken by team + still in the pool = 100% of what VeBetterDAO gave it (allocation + any DBA top-ups)">${pctTxt(paidPct < 0 ? null : paidPct)}<span class="pctbar"><i style="width:${Math.max(0, Math.min(100, paidPct))}%"></i></span>${a.ratios.toEndorsersPct ? `<span class="sub">+ ${a.ratios.toEndorsersPct}% to its endorsers</span>` : ''}${a.ratios.stillInPoolPct ? `<span class="sub">${a.ratios.stillInPoolPct}% still in pool</span>` : ''}</td>
         <td data-label="Taken by team">${takenCell(a)}</td>
         <td data-label="Sold by team" class="${soldPct >= 50 ? 'sold-hi' : ''}">${fmt(sold)}<span class="sub">${soldPct === null ? '—' : `${soldPct}% of all received${a.sharedWalletWith.length ? ' (shared)' : ''}`}${a.valueUsd?.sold ? ` · ${usdTxt(a.valueUsd.sold)}` : ''}${a.valueUsd?.toOtherWallets ? `<br>+ ${usdTxt(a.valueUsd.toOtherWallets)} to other wallets` : ''}</span></td>
         <td data-label="Team wallet now">${fmt(held)}</td>
