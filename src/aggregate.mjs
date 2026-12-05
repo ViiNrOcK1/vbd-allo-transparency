@@ -22,7 +22,7 @@ export function pct(part, whole) {
  * @param {Record<string,{balance:bigint,outflows:{to:string,value:bigint,kind:string}[]}>} input.wallets lower-case wallet → flows
  * @param {string} input.xAllocationPool
  */
-export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, dbaPool = '', grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, extraWallets = [] }) {
+export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, dbaPool = '', grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, extraWallets = [], grantReceivers = [] }) {
   const xap = xAllocationPool.toLowerCase();
   // VeBetterDAO's Dynamic Base Allocation pool also deposits into apps'
   // rewards pools. That is DAO money, not a team topping its pool up
@@ -227,6 +227,16 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       })
       .filter((v) => v.counted > ZERO)
       .sort((a, b) => (b.counted > a.counted ? 1 : -1));
+    // Grant receivers the GrantsManager record names for this app (services.mjs):
+    // their whole grant is this app's, whether or not they forwarded it.
+    for (const c of grantReceivers) {
+      if (c.appId.toLowerCase() !== app.id.toLowerCase()) continue;
+      const addr = c.wallet.toLowerCase();
+      const g = grantsTo[addr] ? grantsTo[addr].b3tr + grantsTo[addr].vot3 : ZERO;
+      const have = via.find((v) => v.address === addr);
+      if (have) Object.assign(have, { wholeGrant: true, confirmed: c.evidence });
+      else if (g > ZERO) via.push({ address: addr, forwarded: ZERO, sentBack: ZERO, forwardedNet: ZERO, grantReceived: g, counted: ZERO, apps: 1, wholeGrant: true, confirmed: c.evidence });
+    }
     const grantsTotal = grantsDirect + sum(via.map((v) => v.counted));
     // The whole grant, not just the part that reached the team wallet: what
     // VeBetterDAO paid the team wallet directly plus what it paid each

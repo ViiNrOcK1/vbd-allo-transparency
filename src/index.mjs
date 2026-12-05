@@ -16,7 +16,7 @@ import { emptyPayouts, foldPayouts, reviewedNetworkStats, userStats, WINDOW_DAYS
 import { currentLinks, decodePassportLog, personOfFactory } from './people.mjs';
 import { BUSY_CAP, busyLimit, earliestFunding, funderConfirmed, funderEvidence, funderLinks } from './funders.mjs';
 import { flowOf, forwardLinks } from './forwards.mjs';
-import { APP_PAYMENT_WALLETS, CONFIRMED_TEAM_WALLETS, KNOWN_SERVICE_WALLETS, priceLikeCollectors } from './services.mjs';
+import { APP_PAYMENT_WALLETS, CONFIRMED_GRANT_RECEIVERS, CONFIRMED_TEAM_WALLETS, KNOWN_SERVICE_WALLETS, priceLikeCollectors } from './services.mjs';
 import { MIN_B3TR as PASS_MIN, traceLots } from './passthrough.mjs';
 import { REVIEWED_LINKS, reviewedPairs } from './reviewed.mjs';
 import { DEPOSIT_RULE_VERSION, depositExchange, EXCHANGE_SOURCE, EXCHANGE_WALLETS, exchangeTotals, forwardTarget } from './exchanges.mjs';
@@ -1257,6 +1257,7 @@ async function main() {
     dbaPool: MAINNET.dbaPool,
     priceAt,
     extraWallets: CONFIRMED_TEAM_WALLETS,
+    grantReceivers: CONFIRMED_GRANT_RECEIVERS,
   });
 
   await mkdir(OUT, { recursive: true });

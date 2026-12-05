@@ -45,6 +45,22 @@ export const CONFIRMED_TEAM_WALLETS = [
 ];
 
 /**
+ * Grant receivers named by the GrantsManager itself: the grant proposal's
+ * grantsReceiver, with milestone metadata that names the app. Their whole
+ * grant counts as the app's grant even when they passed little or nothing to
+ * the team wallet (Vinny, 2026-12-04: ZeLoop showed 1 B3TR of a 191,184
+ * grant). Each needs the proposal id so anyone can check it.
+ */
+export const CONFIRMED_GRANT_RECEIVERS = [
+  {
+    wallet: '0xb8d534e26784f1d0bf65c26d84030a2067631b07',
+    appId: '0x5bb2ef79e3b23a39d13b02cea56780627ce65664e1cb037232a615583f6c4d77',
+    evidence: 'GrantsManager proposal 66967028613757928322508530503154504837464484789971316406717232088379869389662: grantsReceiver, milestones name ZeLoop',
+    confirmedBy: 'on-chain GrantsManager record, 2026-12-04',
+  },
+];
+
+/**
  * Collectors that look like a price list rather than a farm, for a person to
  * check (not excluded automatically): most payments in are the same round
  * amount (≥ 10 B3TR, a multiple of 5) from several different wallets. A farm

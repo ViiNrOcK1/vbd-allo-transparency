@@ -425,6 +425,26 @@ describe('inflows (grants are not allocation)', () => {
     expect(two.received).toBe((300n * E18).toString());
   });
 
+  it('a grant receiver named in the GrantsManager record counts in full', () => {
+    const ZL = '0x' + '8'.repeat(40);
+    const run = (receivers) => summarize({
+      apps: [{ id: A, name: 'ZeLoop', active: true, teamWallet: W1, teamAllocationPercentage: 0 }],
+      claims: [],
+      deposits: [],
+      withdrawals: [],
+      poolBalances: {},
+      wallets: { [W1]: { balance: 0n, inflows: [{ from: ZL, value: 1n * E18, kind: 'other_wallet' }], outflows: [] } },
+      xAllocationPool: MAINNET.xAllocationPool,
+      grantsTo: { [ZL]: { b3tr: 191184n * E18, vot3: 0n } },
+      grantReceivers: receivers,
+    }).apps[0].teamWallet.grants;
+    expect(run([]).received).toBe((1n * E18).toString());
+    const g = run([{ wallet: ZL, appId: A, evidence: 'proposal 1' }]);
+    expect(g.received).toBe((191184n * E18).toString());
+    expect(g.total).toBe((1n * E18).toString());
+    expect(g.via[0]).toMatchObject({ confirmed: 'proposal 1', wholeGrant: true });
+  });
+
   it('values grants in US$ on the day they arrived, counting only the grant part', () => {
     const FOUNDER = '0x' + '3'.repeat(40);
     const s = summarize({
