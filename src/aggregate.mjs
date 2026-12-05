@@ -190,17 +190,27 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     // a grant and forwarded B3TR here. Counted up to the smaller of what it
     // got as a grant and what it forwarded; it's labelled "via" so readers can
     // check the address themselves.
+    // Net of what the team wallet(s) sent that same wallet: the team's own
+    // B3TR going out and coming back is not grant money (B3TR BEACH: 200,000
+    // went team → grant wallet in March and came back inside the 807,460;
+    // Vinny, 2026-12-04).
     const directVot3 = sum(myWallets.map((w) => grantsTo[w]?.vot3 ?? ZERO));
     const grantsDirect = received.grants_dao + (directVot3 < received.from_vot3 ? directVot3 : received.from_vot3);
     const via = [...senders.values()]
       .filter((s) => (s.kind === 'other_wallet' || s.kind === 'other_contract') && grantsTo[s.address])
       .map((s) => {
         const g = grantsTo[s.address].b3tr + grantsTo[s.address].vot3;
-        return { address: s.address, forwarded: s.amount, grantReceived: g, counted: g < s.amount ? g : s.amount };
+        const sentBack = recipients.get(s.address)?.amount ?? ZERO;
+        const forwardedNet = s.amount > sentBack ? s.amount - sentBack : ZERO;
+        return { address: s.address, forwarded: s.amount, sentBack, forwardedNet, grantReceived: g, counted: g < forwardedNet ? g : forwardedNet };
       })
       .filter((v) => v.counted > ZERO)
       .sort((a, b) => (b.counted > a.counted ? 1 : -1));
     const grantsTotal = grantsDirect + sum(via.map((v) => v.counted));
+    // The whole grant, not just the part that reached the team wallet: what
+    // VeBetterDAO paid the team wallet directly plus what it paid each
+    // forwarding wallet (B3TR BEACH: 921,290, of which 607,460 reached it).
+    const grantsReceived = grantsDirect + sum(via.map((v) => v.grantReceived));
 
     // ── Value at the time (USD) ──
     const allocUsd = dollars(myClaims.map((c) => [c.total, c.at]));
@@ -338,7 +348,10 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         grants: {
           direct: grantsDirect.toString(),
           via: via.slice(0, 5).map((v) => str(v)),
+          /** The part that reached the team wallet(s), net. */
           total: grantsTotal.toString(),
+          /** The whole grant: paid to the team wallet or to a wallet that passed some of it on. */
+          received: grantsReceived.toString(),
           /** Sent back to the Treasury / GrantsManager / Timelock / multisig. */
           returnedToDao: sent.to_dao.toString(),
         },

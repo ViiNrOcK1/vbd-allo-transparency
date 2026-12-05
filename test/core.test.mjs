@@ -356,6 +356,32 @@ describe('inflows (grants are not allocation)', () => {
     expect(s.apps[0].ratios.grantsShareOfReceiptsPct).toBe(83.3);
   });
 
+  it('a forwarded grant is net of what the team sent that wallet, and the whole grant is shown too', () => {
+    const RECV = '0x' + '4'.repeat(40);
+    // B3TR BEACH's shape: 921 granted to RECV; team sent RECV 200 in March;
+    // RECV forwarded 807 to the team. Only 607 of it is grant reaching the team.
+    const s = summarize({
+      apps: [{ id: A, name: 'Beach', active: true, teamWallet: W1, teamAllocationPercentage: 0 }],
+      claims: [],
+      deposits: [],
+      withdrawals: [],
+      poolBalances: {},
+      wallets: {
+        [W1]: {
+          balance: 0n,
+          inflows: [{ from: RECV, value: 807n * E18, kind: 'other_wallet' }],
+          outflows: [{ to: RECV, value: 200n * E18, kind: 'other_wallet' }],
+        },
+      },
+      xAllocationPool: MAINNET.xAllocationPool,
+      grantsTo: { [RECV]: { b3tr: 921n * E18, vot3: 0n } },
+    });
+    const g = s.apps[0].teamWallet.grants;
+    expect(g.via[0]).toMatchObject({ address: RECV, forwarded: (807n * E18).toString(), sentBack: (200n * E18).toString(), counted: (607n * E18).toString() });
+    expect(g.total).toBe((607n * E18).toString());
+    expect(g.received).toBe((921n * E18).toString());
+  });
+
   it('values grants in US$ on the day they arrived, counting only the grant part', () => {
     const FOUNDER = '0x' + '3'.repeat(40);
     const s = summarize({

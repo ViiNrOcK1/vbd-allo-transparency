@@ -69,7 +69,7 @@ function rowsOf(apps) {
     teamPct: a.ratios.takenByTeamPct ?? -Infinity,
     sold: b3(a.teamWallet.sent.sold),
     held: b3(a.teamWallet.balanceNow),
-    grants: b3(a.teamWallet.grants?.total ?? '0'),
+    grants: b3(a.teamWallet.grants?.received ?? a.teamWallet.grants?.total ?? '0'),
   }));
 }
 
@@ -157,10 +157,13 @@ function detailHtml(a) {
     .map(([label, v, k]) => `<dt${k === 'grants_dao' ? ' class="grant"' : ''}>${esc(label)}</dt><dd${k === 'grants_dao' ? ' class="grant"' : ''}>${fmt(v)}</dd>`)
     .join('');
   const g = a.teamWallet.grants ?? { total: rx.grants_dao ?? '0', via: [] };
-  const grants = b3(g.total);
-  const viaTxt = (g.via ?? [])
-    .map((v) => `<a class="addr" href="${EXPLORER}${esc(v.address)}" target="_blank" rel="noopener">${esc(short(v.address))}</a> (${fmt(b3(v.counted))})`)
+  const grants = b3(g.total); // the part that reached this team wallet, net
+  const grantsAll = b3(g.received ?? g.total); // the whole grant
+  const viaList = g.via ?? [];
+  const viaTxt = viaList
+    .map((v) => `<a class="addr" href="${EXPLORER}${esc(v.address)}" target="_blank" rel="noopener">${esc(short(v.address))}</a> (got ${fmt(b3(v.grantReceived))}, passed on ${fmt(b3(v.counted))}${b3(v.sentBack ?? '0') >= 1 ? ` net of ${fmt(b3(v.sentBack))} the team had sent it` : ''})`)
     .join(', ');
+  const notHere = grantsAll - grants;
   const sales = (a.teamWallet.largestSales ?? [])
     .map((s) => `<li><a class="addr" href="${TX}${esc(s.txId)}" target="_blank" rel="noopener">${esc(short(s.txId))}</a> · ${fmt(b3(s.amount))} B3TR${s.at ? ` · ${esc(new Date(s.at * 1000).toISOString().slice(0, 10))}` : ''}${s.via ? ` · sold via <a class="addr" href="${EXPLORER}${esc(s.via)}" target="_blank" rel="noopener">${esc(short(s.via))}</a>${s.hop > 1 ? ` (${s.hop} wallets from the team)` : ''}` : ''}</li>`)
     .join('');
@@ -190,8 +193,8 @@ function detailHtml(a) {
   const soldB = b3(a.teamWallet.sent?.sold ?? '0');
   const otherB = b3(a.valueUsd?.toOtherWalletsB3tr?.net ?? '0');
   const upTo = Math.min(grants, soldB + otherB);
-  const grantTop = grants > 0
-    ? `<div class="grantbox wide"><strong>Grant money: about ${fmt(grants)} B3TR${a.valueUsd?.grants ? ` (${usdTxt(a.valueUsd.grants)} when received)` : ''}</strong> came into this team wallet from VeBetterDAO grants or the DAO treasury${viaTxt ? `, partly passed on by ${viaTxt}, which received it from VeBetterDAO` : ''}, on top of its allocation.${upTo >= 1 ? ` The wallet sold ${fmt(soldB)} B3TR and sent ${fmt(otherB)} to other wallets, so <strong>up to ${fmt(upTo)} B3TR of that could be the grant</strong>. B3TR is interchangeable, so the chain can’t say which coins were sold.` : ''}</div>`
+  const grantTop = grantsAll > 0
+    ? `<div class="grantbox wide"><strong>Grant money: about ${fmt(grantsAll)} B3TR</strong> from VeBetterDAO grants or the DAO treasury, on top of its allocation${viaTxt ? `, paid to ${viaTxt}` : ''}. <strong>${fmt(grants)} B3TR of it reached this team wallet${a.valueUsd?.grants ? ` (${usdTxt(a.valueUsd.grants)} when it arrived)` : ''}.</strong>${notHere >= 1 ? ` The other ${fmt(notHere)} stayed with or left the wallet it was paid to, and isn’t traced here.` : ''}${upTo >= 1 ? ` The wallet sold ${fmt(soldB)} B3TR and sent ${fmt(otherB)} to other wallets, so <strong>up to ${fmt(upTo)} B3TR of that could be the grant</strong>. B3TR is interchangeable, so the chain can’t say which coins were sold.` : ''}</div>`
     : '';
   return `${grantTop}<div class="dgrid">
     <div class="dbox">
@@ -279,8 +282,8 @@ function render() {
       const soldPct = a.ratios.soldPctOfTeamReceipts;
       const u = DATA.users?.apps?.[a.id.toLowerCase()];
       const conc = u?.topReceiver90 && u.topReceiver90.sharePct >= 50 && u.b3tr90 >= 1000;
-      const grantB3 = b3(a.teamWallet.grants?.total ?? a.teamWallet.received?.grants_dao ?? '0');
-      const tags = `${grantB3 >= 1 ? `<span class="tag grant" title="This app’s team wallet received about ${fmt(grantB3)} B3TR in grants or DAO treasury money, on top of its allocation. Open the row for details.">grant: ${fmt(grantB3)}</span>` : ''}${a.sharedWalletWith.length ? '<span class="tag">shared wallet</span>' : ''}${a.active ? '' : '<span class="tag off">inactive</span>'}${conc ? `<span class="tag" title="One wallet received ${u.topReceiver90.sharePct}% of this app’s rewards in the last 90 days">1 wallet: ${u.topReceiver90.sharePct}% of rewards</span>` : ''}`;
+      const grantB3 = b3(a.teamWallet.grants?.received ?? a.teamWallet.grants?.total ?? a.teamWallet.received?.grants_dao ?? '0');
+      const tags = `${grantB3 >= 1 ? `<span class="tag grant" title="VeBetterDAO paid about ${fmt(grantB3)} B3TR in grants or DAO treasury money for this app, to its team wallet or to a wallet that passed it on, on top of its allocation. Open the row for how much reached the team wallet.">grant: ${fmt(grantB3)}</span>` : ''}${a.sharedWalletWith.length ? '<span class="tag">shared wallet</span>' : ''}${a.active ? '' : '<span class="tag off">inactive</span>'}${conc ? `<span class="tag" title="One wallet received ${u.topReceiver90.sharePct}% of this app’s rewards in the last 90 days">1 wallet: ${u.topReceiver90.sharePct}% of rewards</span>` : ''}`;
       const usersLine = DATA.users ? ` · ${fmt(u?.users30 ?? 0)} wallets paid in 30 days` : '';
       const main = `<tr class="row" data-id="${esc(a.id)}" tabindex="0" aria-expanded="${open === a.id}">
         <td class="l"><strong>${esc(a.name)}</strong>${tags}<span class="sub">${a.rounds} rounds${a.lastRound ? ` · last: ${fmt(b3((a.perRound.find((r) => r.round === a.lastRound) ?? { total: '0' }).total))} in #${a.lastRound}` : ''}${usersLine}</span></td>
