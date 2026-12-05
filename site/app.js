@@ -194,7 +194,14 @@ function detailHtml(a) {
   const otherB = b3(a.valueUsd?.toOtherWalletsB3tr?.net ?? '0');
   const upTo = Math.min(grants, soldB + otherB);
   const grantTop = grantsAll > 0
-    ? `<div class="grantbox wide"><strong>Grant money: about ${fmt(grantsAll)} B3TR</strong> from VeBetterDAO grants or the DAO treasury, on top of its allocation${viaTxt ? `, paid to ${viaTxt}` : ''}. <strong>${fmt(grants)} B3TR of it reached this team wallet${a.valueUsd?.grants ? ` (${usdTxt(a.valueUsd.grants)} when it arrived)` : ''}.</strong>${notHere >= 1 ? ` The other ${fmt(notHere)} stayed with or left the wallet it was paid to, and isn’t traced here.` : ''}${upTo >= 1 ? ` The wallet sold ${fmt(soldB)} B3TR and sent ${fmt(otherB)} to other wallets, so <strong>up to ${fmt(upTo)} B3TR of that could be the grant</strong>. B3TR is interchangeable, so the chain can’t say which coins were sold.` : ''}</div>`
+    ? `<div class="grantbox wide"><strong>Grant money: about ${fmt(grantsAll)} B3TR</strong> from VeBetterDAO grants or the DAO treasury, on top of its allocation${viaTxt ? `, paid to ${viaTxt}` : ''}. <strong>${fmt(grants)} B3TR of it reached this team wallet${a.valueUsd?.grants ? ` (${usdTxt(a.valueUsd.grants)} when it arrived)` : ''}.</strong>${notHere >= 1 ? (() => {
+      const sold = viaList.reduce((t, v) => t + b3(v.soldElsewhere ?? '0'), 0);
+      const soldUsd = viaList.reduce((t, v) => t + (v.soldElsewhereUsd ?? 0), 0);
+      const tx = viaList.flatMap((v) => v.soldElsewhereSales ?? []).slice(0, 3).map((s) => `<a class="addr" href="${TX}${esc(s.txId)}" target="_blank" rel="noopener">${esc(short(s.txId))}</a>`).join(', ');
+      return sold >= 1
+        ? ` The other ${fmt(notHere)} stayed with or left the wallet it was paid to; <strong>${fmt(sold)} B3TR of it was sold from there or from a wallet it passed it on to</strong> (${usdTxt(soldUsd)}${tx ? `: ${tx}` : ''}).${notHere - sold >= 1 ? ` The remaining ${fmt(notHere - sold)} isn’t traced here (staking, voting or still held).` : ''}`
+        : ` The other ${fmt(notHere)} stayed with or left the wallet it was paid to, and isn’t traced here.`;
+    })() : ''}${upTo >= 1 ? ` The wallet sold ${fmt(soldB)} B3TR and sent ${fmt(otherB)} to other wallets, so <strong>up to ${fmt(upTo)} B3TR of that could be the grant</strong>. B3TR is interchangeable, so the chain can’t say which coins were sold.` : ''}</div>`
     : '';
   return `${grantTop}<div class="dgrid">
     <div class="dbox">

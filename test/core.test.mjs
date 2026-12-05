@@ -445,6 +445,25 @@ describe('inflows (grants are not allocation)', () => {
     expect(g.via[0]).toMatchObject({ confirmed: 'proposal 1', wholeGrant: true });
   });
 
+  it('values the whole grant on the days VeBetterDAO paid it', () => {
+    const RECV = '0x' + '4'.repeat(40);
+    const s = summarize({
+      apps: [{ id: A, name: 'Beach', active: true, teamWallet: W1, teamAllocationPercentage: 0 }],
+      claims: [],
+      deposits: [],
+      withdrawals: [],
+      poolBalances: {},
+      wallets: { [W1]: { balance: 0n, inflows: [{ from: RECV, value: 600n * E18, kind: 'other_wallet', at: 3 }], outflows: [] } },
+      xAllocationPool: MAINNET.xAllocationPool,
+      grantsTo: { [RECV]: { b3tr: 1000n * E18, vot3: 0n } },
+      grantsDated: { [RECV]: [[500n * E18, 1], [500n * E18, 2]] },
+      priceAt: (t) => ({ 1: 0.01, 2: 0.02, 3: 0.005 })[t],
+    });
+    expect(s.apps[0].teamWallet.grants.received).toBe((1000n * E18).toString());
+    expect(s.apps[0].valueUsd.grantsReceived).toBe(15); // 500 × $0.01 + 500 × $0.02
+    expect(s.apps[0].valueUsd.grants).toBe(3); // the 600 that reached the team wallet, at $0.005
+  });
+
   it('values grants in US$ on the day they arrived, counting only the grant part', () => {
     const FOUNDER = '0x' + '3'.repeat(40);
     const s = summarize({

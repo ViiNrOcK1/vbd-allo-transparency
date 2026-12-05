@@ -22,7 +22,7 @@ export function pct(part, whole) {
  * @param {Record<string,{balance:bigint,outflows:{to:string,value:bigint,kind:string}[]}>} input.wallets lower-case wallet → flows
  * @param {string} input.xAllocationPool
  */
-export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, dbaPool = '', grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, extraWallets = [], grantReceivers = [] }) {
+export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, dbaPool = '', grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, extraWallets = [], grantReceivers = [], grantsDated = {} }) {
   const xap = xAllocationPool.toLowerCase();
   // VeBetterDAO's Dynamic Base Allocation pool also deposits into apps'
   // rewards pools. That is DAO money, not a team topping its pool up
@@ -307,6 +307,14 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       ...via.map((v) => scaled(ins.filter((f) => isOther(f.kind) && f.from?.toLowerCase() === v.address), v.counted, v.forwarded)),
     ];
     const grantsUsd = { total: Math.round(grantParts.reduce((t, d) => t + d.total, 0)), unpriced: grantParts.reduce((t, d) => t + d.unpriced, ZERO) };
+    // The whole grant in US$, valued on the days VeBetterDAO paid it, for a
+    // wallet whose whole grant is this app's; the reached part otherwise.
+    const receivedParts = [
+      grantParts[0],
+      grantParts[1],
+      ...via.map((v, i) => (v.wholeGrant && grantsDated[v.address] ? dollars(grantsDated[v.address]) : grantParts[2 + i])),
+    ];
+    const grantsReceivedUsd = Math.round(receivedParts.reduce((t, d) => t + d.total, 0));
     const valueUsd = {
       allocation: allocUsd.total,
       takenGross: shareUsd.total + withdrawnUsd.total + Math.round(toOwnTeamUsd),
@@ -317,6 +325,8 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       toOtherWallets: otherUsd.total,
       /** Grants / DAO money the team wallet received, at each day's price. */
       grants: grantsUsd.total,
+      /** The whole grant (see teamWallet.grants.received), at the price on the days it was paid. */
+      grantsReceived: grantsReceivedUsd,
       /** B3TR to other wallets/contracts: gross, and net of what each address sent back. */
       toOtherWalletsB3tr: { gross: otherGrossB3tr.toString(), net: otherNetB3tr.toString() },
       /** B3TR moved on days with no known price (before pools traded). */

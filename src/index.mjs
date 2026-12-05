@@ -546,6 +546,7 @@ async function main() {
   );
   const grantLogs = await thor.logs(grantCriteria, 0, best.number);
   const grantsTo = {}; // recipient → { b3tr, vot3 }
+  const grantsDated = {}; // recipient → [[value, at]], to value the whole grant on the days it was paid
   for (const l of grantLogs) {
     const { args: e } = decode(l);
     const to = e.to.toLowerCase();
@@ -553,6 +554,7 @@ async function main() {
     const token = String(l.address).toLowerCase() === MAINNET.vot3.toLowerCase() ? 'vot3' : 'b3tr';
     grantsTo[to] ??= { b3tr: 0n, vot3: 0n };
     grantsTo[to][token] += e.value;
+    (grantsDated[to] ??= []).push([e.value, l.meta?.blockTimestamp ?? null]);
   }
   log(`${grantLogs.length} grant / DAO transfers to ${Object.keys(grantsTo).length} addresses`);
 
@@ -1258,7 +1260,56 @@ async function main() {
     priceAt,
     extraWallets: CONFIRMED_TEAM_WALLETS,
     grantReceivers: CONFIRMED_GRANT_RECEIVERS,
+    grantsDated,
   });
+
+  // ── Where the rest of a grant went (Vinny, 2026-12-04: "gotta connect all
+  // the dots") ──
+  // A grant paid to another wallet that passed only part of it to the team
+  // wallet: the rest is followed from that wallet with the same hop rules as
+  // team money (passthrough.mjs). B3TR BEACH: 921,290 paid to the receiver,
+  // 607,460 reached the team wallet, 334,381 went on and was swapped. Only
+  // wallets whose whole grant is the app's are followed, and what is found is
+  // capped at the part of the grant that did not reach the team wallet.
+  let grantTrails = 0;
+  try {
+  for (const app of summary.apps) {
+    for (const v of app.teamWallet?.grants?.via ?? []) {
+      if (!v.wholeGrant) continue;
+      const recv = v.address.toLowerCase();
+      const team = new Set((app.teamWallets ?? []).map((x) => x.toLowerCase()));
+      const flows = await lotFlowsOf(recv);
+      if (!flows) continue;
+      const seeds = new Map();
+      for (const f of flows.outflows) {
+        if (f.kind !== 'other_wallet' || f.value < PASS_MIN || !f.to || f.at == null || allTeam.has(f.to)) continue;
+        (seeds.get(f.to) ?? seeds.set(f.to, []).get(f.to)).push({ ref: f, value: f.value, at: f.at });
+      }
+      const direct = flows.outflows.filter((f) => f.kind === 'sold').map((f) => ({ value: f.value, at: f.at, txId: f.txId, via: recv, saleValue: f.usd, hop: 0 }));
+      const traced = seeds.size
+        ? await traceLots({ seeds, flowsOf: lotFlowsOf, isTeam: (x) => x === recv || team.has(x), isStop: (x) => allTeam.has(x), cache: lotCache, maxDeep: LOT_DEEP })
+        : { sold: new Map() };
+      const sales = [...direct, ...[...traced.sold.values()].flat()].sort((a, b) => (b.value > a.value ? 1 : -1));
+      const cap = BigInt(v.grantReceived) - BigInt(v.counted);
+      let total = 0n;
+      let usd = 0;
+      for (const s of sales) {
+        const part = total + s.value > cap ? cap - total : s.value;
+        if (part <= 0n) break;
+        total += part;
+        const p = typeof s.saleValue === 'number' ? (s.saleValue * Number(part / 10n ** 12n)) / Number(s.value / 10n ** 12n) : (priceAt(s.at) ?? 0) * (Number(part / 10n ** 12n) / 1e6);
+        usd += p;
+      }
+      v.soldElsewhere = total.toString();
+      v.soldElsewhereUsd = Math.round(usd);
+      v.soldElsewhereSales = sales.slice(0, 3).map((s) => ({ txId: s.txId, at: s.at ?? null, amount: s.value.toString(), via: s.via ?? null }));
+      grantTrails++;
+    }
+  }
+  } catch (e) {
+    log(`grant trails: FAILED ${e.message} (left out this run)`);
+  }
+  log(`grant trails: ${grantTrails} grant wallets followed past the team wallet`);
 
   await mkdir(OUT, { recursive: true });
   await writeFile(
