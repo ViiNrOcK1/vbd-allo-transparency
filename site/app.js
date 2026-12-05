@@ -161,7 +161,7 @@ function detailHtml(a) {
   const grantsAll = b3(g.received ?? g.total); // the whole grant
   const viaList = g.via ?? [];
   const viaTxt = viaList
-    .map((v) => `<a class="addr" href="${EXPLORER}${esc(v.address)}" target="_blank" rel="noopener">${esc(short(v.address))}</a> (${v.apps > 1 ? `got ${fmt(b3(v.grantReceived))} and passed grant money to ${v.apps} apps; ${fmt(b3(v.counted))} here` : `got ${fmt(b3(v.grantReceived))}, passed on ${fmt(b3(v.counted))}`}${b3(v.sentBack ?? '0') >= 1 ? ` net of ${fmt(b3(v.sentBack))} the team had sent it` : ''})`)
+    .map((v) => `<a class="addr" href="${EXPLORER}${esc(v.address)}" target="_blank" rel="noopener">${esc(short(v.address))}</a> (${v.wholeGrant ? `got ${fmt(b3(v.grantReceived))}, passed on ${fmt(b3(v.counted))}` : v.apps > 1 ? `got ${fmt(b3(v.grantReceived))} in grants and passed grant money to ${v.apps} apps; ${fmt(b3(v.counted))} here` : `a wallet that got ${fmt(b3(v.grantReceived))} in grants or DAO payments passed on ${fmt(b3(v.counted))}; only that part is counted`}${b3(v.sentBack ?? '0') >= 1 ? ` net of ${fmt(b3(v.sentBack))} the team had sent it` : ''})`)
     .join(', ');
   const notHere = grantsAll - grants;
   const sales = (a.teamWallet.largestSales ?? [])

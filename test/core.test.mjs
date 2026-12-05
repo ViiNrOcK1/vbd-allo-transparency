@@ -380,6 +380,24 @@ describe('inflows (grants are not allocation)', () => {
     expect(g.via[0]).toMatchObject({ address: RECV, forwarded: (807n * E18).toString(), sentBack: (200n * E18).toString(), counted: (607n * E18).toString() });
     expect(g.total).toBe((607n * E18).toString());
     expect(g.received).toBe((921n * E18).toString());
+    expect(g.via[0].wholeGrant).toBe(true);
+  });
+
+  it('a wallet that got a big DAO payment and sent an app a little is not its grant', () => {
+    const MORB = '0x' + '6'.repeat(40);
+    const s = summarize({
+      apps: [{ id: A, name: 'Plant', active: true, teamWallet: W1, teamAllocationPercentage: 0 }],
+      claims: [],
+      deposits: [],
+      withdrawals: [],
+      poolBalances: {},
+      wallets: { [W1]: { balance: 0n, inflows: [{ from: MORB, value: 100n * E18, kind: 'other_wallet' }], outflows: [] } },
+      xAllocationPool: MAINNET.xAllocationPool,
+      grantsTo: { [MORB]: { b3tr: 65500n * E18, vot3: 0n } },
+    });
+    const g = s.apps[0].teamWallet.grants;
+    expect(g.via[0].wholeGrant).toBe(false);
+    expect(g.received).toBe((100n * E18).toString());
   });
 
   it('a wallet that passed one grant to several apps is not each app\'s whole grant', () => {

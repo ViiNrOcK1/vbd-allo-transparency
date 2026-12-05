@@ -219,7 +219,11 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         const sentBack = recipients.get(s.address)?.amount ?? ZERO;
         const forwardedNet = s.amount > sentBack ? s.amount - sentBack : ZERO;
         const apps = viaApps.get(s.address) ?? 1;
-        return { address: s.address, forwarded: s.amount, sentBack, forwardedNet, grantReceived: g, counted: g < forwardedNet ? g : forwardedNet, apps };
+        // Its whole grant counts as this app's only when it fed this app alone
+        // AND passed on at least half of it. A wallet that got 65,500 in DAO
+        // payments and sent an app 100 B3TR is not that app's grant receiver.
+        const wholeGrant = apps === 1 && forwardedNet * 2n >= g;
+        return { address: s.address, forwarded: s.amount, sentBack, forwardedNet, grantReceived: g, counted: g < forwardedNet ? g : forwardedNet, apps, wholeGrant };
       })
       .filter((v) => v.counted > ZERO)
       .sort((a, b) => (b.counted > a.counted ? 1 : -1));
@@ -228,7 +232,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     // VeBetterDAO paid the team wallet directly plus what it paid each
     // forwarding wallet (B3TR BEACH: 921,290, of which 607,460 reached it).
     // A wallet that passed grant money to several apps: only what reached this one.
-    const grantsReceived = grantsDirect + sum(via.map((v) => (v.apps > 1 ? v.counted : v.grantReceived)));
+    const grantsReceived = grantsDirect + sum(via.map((v) => (v.wholeGrant ? v.grantReceived : v.counted)));
 
     // ── Value at the time (USD) ──
     const allocUsd = dollars(myClaims.map((c) => [c.total, c.at]));
