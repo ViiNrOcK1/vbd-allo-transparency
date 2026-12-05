@@ -37,11 +37,13 @@ if (d.users) {
 } else lines.push('', 'Users per app: not available this run');
 
 // Identity: for every app, paid + taken (net) + still in pool = what
-// VeBetterDAO sent it (team split + rewards-pool deposits from the allocation).
+// VeBetterDAO sent it (team split + rewards-pool deposits from the allocation
+// + DBA top-ups). DBA deposits are not the team's money, so they are not in
+// depositsByTeam and must be on the received side.
 const broken = d.apps.filter((a) => {
   const p = a.rewardsPool;
   const net = BigInt(a.allocation.toTeam) + BigInt(p.withdrawnByTeam) - BigInt(p.depositsByTeam);
-  return BigInt(p.paidToUsers) + net + BigInt(p.balanceNow) !== BigInt(a.allocation.toTeam) + BigInt(p.depositsFromAllocation);
+  return BigInt(p.paidToUsers) + net + BigInt(p.balanceNow) !== BigInt(a.allocation.toTeam) + BigInt(p.depositsFromAllocation) + BigInt(p.depositsFromDBA ?? 0);
 });
 lines.push(broken.length ? `CHECK FAILED: paid + taken + in pool ≠ received for ${broken.map((a) => a.name).join(', ')}` : 'Checks: paid + taken (net) + still in pool = received, every app ✓');
 const poolIn = d.apps.reduce((x, a) => x + BigInt(a.rewardsPool.depositsFromAllocation), 0n);
