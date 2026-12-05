@@ -382,6 +382,31 @@ describe('inflows (grants are not allocation)', () => {
     expect(g.received).toBe((921n * E18).toString());
   });
 
+  it('a wallet that passed one grant to several apps is not each app\'s whole grant', () => {
+    const HUB = '0x' + '5'.repeat(40);
+    const s = summarize({
+      apps: [
+        { id: A, name: 'One', active: true, teamWallet: W1, teamAllocationPercentage: 0 },
+        { id: B, name: 'Two', active: true, teamWallet: W2, teamAllocationPercentage: 0 },
+      ],
+      claims: [],
+      deposits: [],
+      withdrawals: [],
+      poolBalances: {},
+      wallets: {
+        [W1]: { balance: 0n, inflows: [{ from: HUB, value: 100n * E18, kind: 'other_wallet' }], outflows: [] },
+        [W2]: { balance: 0n, inflows: [{ from: HUB, value: 300n * E18, kind: 'other_wallet' }], outflows: [] },
+      },
+      xAllocationPool: MAINNET.xAllocationPool,
+      grantsTo: { [HUB]: { b3tr: 4900n * E18, vot3: 0n } },
+    });
+    const one = s.apps.find((a) => a.id === A).teamWallet.grants;
+    const two = s.apps.find((a) => a.id === B).teamWallet.grants;
+    expect(one.via[0]).toMatchObject({ apps: 2, counted: (100n * E18).toString() });
+    expect(one.received).toBe((100n * E18).toString());
+    expect(two.received).toBe((300n * E18).toString());
+  });
+
   it('values grants in US$ on the day they arrived, counting only the grant part', () => {
     const FOUNDER = '0x' + '3'.repeat(40);
     const s = summarize({

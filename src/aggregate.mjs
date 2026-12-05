@@ -74,6 +74,22 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
   for (const c of claims) if (receivedOf.has(c.appId)) receivedOf.set(c.appId, receivedOf.get(c.appId) + c.toTeam);
   for (const w of withdrawals) if (receivedOf.has(w.appId)) receivedOf.set(w.appId, receivedOf.get(w.appId) + w.amount);
 
+  // How many apps each grant-forwarding wallet passed B3TR to. One wallet
+  // got 4.9M from the GrantsManager and forwarded to six apps: its whole
+  // grant can't be shown as each app's grant, only what reached each.
+  const viaApps = new Map();
+  for (const app of apps) {
+    const seen = new Set();
+    for (const w of walletsOf.get(app.id) ?? []) {
+      for (const f of wallets[w]?.inflows ?? []) {
+        const from = f.from?.toLowerCase();
+        if (!from || seen.has(from) || !grantsTo[from] || (f.kind !== 'other_wallet' && f.kind !== 'other_contract')) continue;
+        seen.add(from);
+        viaApps.set(from, (viaApps.get(from) ?? 0) + 1);
+      }
+    }
+  }
+
   // "Current" = the newest round that's been (nearly) fully claimed. Right
   // after a round ends, apps claim one by one; showing a half-claimed round as
   // "current" would make allocations look like they collapsed.
@@ -202,7 +218,8 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         const g = grantsTo[s.address].b3tr + grantsTo[s.address].vot3;
         const sentBack = recipients.get(s.address)?.amount ?? ZERO;
         const forwardedNet = s.amount > sentBack ? s.amount - sentBack : ZERO;
-        return { address: s.address, forwarded: s.amount, sentBack, forwardedNet, grantReceived: g, counted: g < forwardedNet ? g : forwardedNet };
+        const apps = viaApps.get(s.address) ?? 1;
+        return { address: s.address, forwarded: s.amount, sentBack, forwardedNet, grantReceived: g, counted: g < forwardedNet ? g : forwardedNet, apps };
       })
       .filter((v) => v.counted > ZERO)
       .sort((a, b) => (b.counted > a.counted ? 1 : -1));
@@ -210,7 +227,8 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     // The whole grant, not just the part that reached the team wallet: what
     // VeBetterDAO paid the team wallet directly plus what it paid each
     // forwarding wallet (B3TR BEACH: 921,290, of which 607,460 reached it).
-    const grantsReceived = grantsDirect + sum(via.map((v) => v.grantReceived));
+    // A wallet that passed grant money to several apps: only what reached this one.
+    const grantsReceived = grantsDirect + sum(via.map((v) => (v.apps > 1 ? v.counted : v.grantReceived)));
 
     // ── Value at the time (USD) ──
     const allocUsd = dollars(myClaims.map((c) => [c.total, c.at]));
