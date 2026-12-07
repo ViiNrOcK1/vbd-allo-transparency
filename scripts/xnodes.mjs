@@ -178,10 +178,11 @@ await mapLimit(groups, CONC, async (g) => {
     if (!ownerHist.has(id)) ownerHist.set(id, []);
     ownerHist.get(id).push([l.meta.blockNumber, addrOf(l.topics[2])]);
   }
-  const ml = await logs(g.flatMap((id) => [
-    { address: STARGATE_NFT, topic0: T_MGR_ADD, topic1: pad32(id) },
-    { address: STARGATE_NFT, topic0: T_MGR_REM, topic1: pad32(id) },
-  ]), 0, best.number);
+  // The node accepts at most 10 criteria per request.
+  const ml = [
+    ...(await logs(g.map((id) => ({ address: STARGATE_NFT, topic0: T_MGR_ADD, topic1: pad32(id) })), 0, best.number)),
+    ...(await logs(g.map((id) => ({ address: STARGATE_NFT, topic0: T_MGR_REM, topic1: pad32(id) })), 0, best.number)),
+  ];
   for (const l of ml) {
     const id = Number(BigInt(l.topics[1]));
     if (!mgrHist.has(id)) mgrHist.set(id, []);
