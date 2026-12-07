@@ -19,7 +19,11 @@
 //   GM           GalaxyMember.getSelectedTokenIdAtBlock(w, S) != 0 for the
 //                owner or manager; GM level = levelOf(that token) TODAY
 //                (level 1 = Earth; 2+ = Moon or higher, paid or node-attached).
-//   4 actions    VeBetterPassport.userRoundActionCount(w, r) >= 4.
+//   4 actions    >= 4 RegisteredAction events from VeBetterPassport with
+//                user = w and round = r (every X2Earn reward registers one).
+//                userRoundActionCount(w, r) is read too as a cross-check: that
+//                counter only exists from the passport upgrade of ~round 92,
+//                so earlier rounds read 0 there even for active wallets.
 //   qualifies    ONE wallet (owner or manager) meets voted + GM + 4 actions
 //                (its vote may come through its own veDelegate pool).
 //                "owner-only" = that wallet is the owner.
@@ -61,6 +65,7 @@ const T_MGR_REM = toEventSelector('TokenManagerRemoved(uint256,address)');
 // Before StargateNFT V3, node managers lived in NodeManagement.
 const NODE_MGMT = '0xB0EF9D89C6b49CbA6BBF86Bf2FDf0Eee4968c6AB';
 const T_NODE_DELEG = toEventSelector('NodeDelegated(uint256,address,bool)');
+const T_ACTION = toEventSelector('RegisteredAction(address,address,bytes32,uint256,uint256)');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let calls = 0;
@@ -131,12 +136,30 @@ async function call1(to, fn, args = []) {
   return dec(fn, d);
 }
 
+// Pages by moving the block range forward (a large offset is refused by the
+// node); a single block with 1,000+ matches is paged by offset.
 async function logs(criteriaSet, from, to) {
   const out = [];
-  for (let offset = 0; ; offset += 1000) {
-    const page = await post('/logs/event', { range: { unit: 'block', from, to }, options: { offset, limit: 1000, includeIndexes: true }, criteriaSet, order: 'asc' });
-    out.push(...page);
+  const seen = new Set();
+  const key = (l) => `${l.meta.txID}:${l.meta.logIndex}`;
+  let start = from;
+  for (;;) {
+    const page = await post('/logs/event', { range: { unit: 'block', from: start, to }, options: { offset: 0, limit: 1000, includeIndexes: true }, criteriaSet, order: 'asc' });
+    let added = 0;
+    for (const l of page) if (!seen.has(key(l))) { seen.add(key(l)); out.push(l); added++; }
     if (page.length < 1000) break;
+    const last = page[page.length - 1].meta.blockNumber;
+    if (added === 0 || last === start) {
+      for (let offset = 1000; ; offset += 1000) {
+        const more = await post('/logs/event', { range: { unit: 'block', from: last, to: last }, options: { offset, limit: 1000, includeIndexes: true }, criteriaSet, order: 'asc' });
+        for (const l of more) if (!seen.has(key(l))) { seen.add(key(l)); out.push(l); }
+        if (more.length < 1000) break;
+      }
+      start = last + 1;
+      if (start > to) break;
+      continue;
+    }
+    start = last;
   }
   return out;
 }
@@ -242,6 +265,26 @@ vdIdx.forEach(([w], i) => {
 });
 say(`${wl.length} distinct owner/manager wallets across the window; ${poolsOf.size} own veDelegate pools (${[...poolsOf.values()].flat().length} pools)`);
 
+// ── 4b. actions per wallet per round, from RegisteredAction events ──
+const lastDeadline = Number(await call1(XAV, 'roundDeadline', [BigInt(lastDone)]));
+const evActions = new Map(); // wallet → Map(round → count)
+const wGroups = [];
+for (let i = 0; i < wl.length; i += 10) wGroups.push(wl.slice(i, i + 10));
+let actionEvents = 0;
+await mapLimit(wGroups, CONC, async (g) => {
+  const al = await logs(g.map((w) => ({ address: PASSPORT, topic0: T_ACTION, topic1: '0x' + '0'.repeat(24) + w.slice(2) })), snaps[0], lastDeadline);
+  for (const l of al) {
+    const w = addrOf(l.topics[1]);
+    const r = Number(BigInt(l.topics[3]));
+    if (!evActions.has(w)) evActions.set(w, new Map());
+    const m = evActions.get(w);
+    m.set(r, (m.get(r) ?? 0) + 1);
+    actionEvents++;
+  }
+});
+say(`RegisteredAction events for these wallets in blocks ${snaps[0]}–${lastDeadline}: ${actionEvents}`);
+const evCount = (w, r) => evActions.get(w)?.get(r) ?? 0;
+
 // ── 5. per round: vote → actions → GM ──
 const qualRounds = new Map(); // id → rounds qualified
 const qualOwnerOnly = new Map();
@@ -266,7 +309,14 @@ for (let k = 0; k < rounds.length; k++) {
   const voters = [...voted.keys()];
   const ac = await callAll(voters.map((w) => [PASSPORT, enc('userRoundActionCount', [w, BigInt(r)])]));
   const actions = new Map();
-  voters.forEach((w, i) => actions.set(w, ac[i] == null ? null : Number(dec('userRoundActionCount', ac[i]))));
+  let getterAgree = 0, getterDiffer = 0, getterZeroEventsPositive = 0;
+  voters.forEach((w, i) => {
+    const g = ac[i] == null ? null : Number(dec('userRoundActionCount', ac[i]));
+    const e = evCount(w, r);
+    actions.set(w, e);
+    if (g == null) return;
+    if ((g >= 4) === (e >= 4)) getterAgree++; else { getterDiffer++; if (g === 0 && e > 0) getterZeroEventsPositive++; }
+  });
   const gmCand = voters;
   const gs = await callAll(gmCand.map((w) => [GM, enc('getSelectedTokenIdAtBlock', [w, S])]));
   const gmTok = new Map();
@@ -284,7 +334,7 @@ for (let k = 0; k < rounds.length; k++) {
     if (vw.length) nVoted++;
     if (vw.some((w) => gmTok.has(w))) nVotedGM++;
     if (vw.some((w) => (actions.get(w) ?? 0) >= 4)) nVoted4++;
-    for (const w of vw) if (actions.get(w) == null) actionsUnread++;
+    void actionsUnread;
     const q = vw.filter((w) => gmTok.has(w) && (actions.get(w) ?? 0) >= 4);
     if (q.length) {
       nQual++;
@@ -297,9 +347,9 @@ for (let k = 0; k < rounds.length; k++) {
       if (q.includes(n.owner)) { nQualOwner++; qualOwnerOnly.set(n.id, (qualOwnerOnly.get(n.id) ?? 0) + 1); }
     }
   }
-  const row = { round: r, snapshot: S, xNodes: nodes.length, voted: nVoted, votedAndGM: nVotedGM, voted4Actions: nVoted4, qualified: nQual, qualifiedOwnerOnly: nQualOwner, qualifiedUniqueWallets: qualWallets.size, qualifiedVoteOnlyViaPool: nViaPoolOnly, qualifiedGmEarth: tier.earth, qualifiedGmMoonPlus: tier.moonPlus, qualifiedGmLevelUnread: tier.unknown, actionReadsFailed: actionsUnread };
+  const row = { round: r, snapshot: S, xNodes: nodes.length, voted: nVoted, votedAndGM: nVotedGM, voted4Actions: nVoted4, qualified: nQual, qualifiedOwnerOnly: nQualOwner, qualifiedUniqueWallets: qualWallets.size, qualifiedVoteOnlyViaPool: nViaPoolOnly, qualifiedGmEarth: tier.earth, qualifiedGmMoonPlus: tier.moonPlus, qualifiedGmLevelUnread: tier.unknown, getterAgree4: getterAgree, getterDiffer4: getterDiffer, getterZeroButEvents: getterZeroEventsPositive };
   rows.push(row);
-  say(`round ${r}: X-nodes ${row.xNodes} | voted ${row.voted} | voted+GM ${row.votedAndGM} | voted+4 actions ${row.voted4Actions} | ALL THREE ${row.qualified} (owner wallet ${row.qualifiedOwnerOnly}; ${row.qualifiedUniqueWallets} unique wallets; vote only via veDelegate ${row.qualifiedVoteOnlyViaPool}) | GM Earth ${row.qualifiedGmEarth} / Moon+ ${row.qualifiedGmMoonPlus}${row.qualifiedGmLevelUnread ? ' / ?' + row.qualifiedGmLevelUnread : ''}${row.actionReadsFailed ? ' | WARN action reads failed ' + row.actionReadsFailed : ''}`);
+  say(`round ${r}: X-nodes ${row.xNodes} | voted ${row.voted} | voted+GM ${row.votedAndGM} | voted+4 actions ${row.voted4Actions} | ALL THREE ${row.qualified} (owner wallet ${row.qualifiedOwnerOnly}; ${row.qualifiedUniqueWallets} unique wallets; vote only via veDelegate ${row.qualifiedVoteOnlyViaPool}) | GM Earth ${row.qualifiedGmEarth} / Moon+ ${row.qualifiedGmMoonPlus}${row.qualifiedGmLevelUnread ? ' / ?' + row.qualifiedGmLevelUnread : ''} | 4-action check vs passport counter: agree ${row.getterAgree4}, differ ${row.getterDiffer4} (counter 0 but events>0: ${row.getterZeroButEvents})`);
 }
 
 // ── 6. across the window ──
