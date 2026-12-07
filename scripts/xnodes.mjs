@@ -1,0 +1,326 @@
+// X-node participation over the last N allocation rounds (BreakingBallz,
+// 2026-12-07: "the amount of xnodes that voted, had a gm nft, and 4 weekly
+// actions across the last 50 rounds").
+//
+//   workflow input investigate=xnodes:<N>      (default 50)
+//
+// Read-only. The public log gets COUNTS ONLY; no address is printed.
+//
+// Definitions (per completed round r, snapshot block S = roundSnapshot(r)):
+//   X-node       a StargateNFT token for which isXToken(id) is true TODAY and
+//                that already existed (was minted) at S. X-nodes burned before
+//                today are not in the set; each round reports its denominator.
+//   wallets      the token's owner at S (from Transfer history) and its
+//                manager at S (StargateNFT TokenManagerAdded/Removed and the
+//                older NodeManagement NodeDelegated history), plus every
+//                veDelegate pool owned TODAY by either (votes cast by a pool).
+//   voted        XAllocationVoting.hasVoted(r, w) for the owner/manager or one
+//                of their pools (covers manual votes and auto-voting).
+//   GM           GalaxyMember.getSelectedTokenIdAtBlock(w, S) != 0 for the
+//                owner or manager; GM level = levelOf(that token) TODAY
+//                (level 1 = Earth; 2+ = Moon or higher, paid or node-attached).
+//   4 actions    VeBetterPassport.userRoundActionCount(w, r) >= 4.
+//   qualifies    ONE wallet (owner or manager) meets voted + GM + 4 actions
+//                (its vote may come through its own veDelegate pool).
+//                "owner-only" = that wallet is the owner.
+import { mkdir, writeFile } from 'node:fs/promises';
+import { decodeAbiParameters, encodeFunctionData, parseAbi, toEventSelector } from 'viem';
+
+const say = (...a) => console.log('[xnodes]', ...a);
+const NODE = 'https://mainnet.vechain.org';
+const N = Number(String(process.env.APP ?? '').split(':')[1] || 50);
+const BATCH = 80; // clauses per /accounts/* call
+const CONC = 6;
+
+const STARGATE_NFT = '0x1856c533ac2d94340aaa8544d35a5c1d4a21dee7';
+const XAV = '0x89A00Bb0947a30FF95BEeF77a66AEdE3842Fe5B7';
+const GM = '0x93B8cD34A7Fc4f53271b9011161F7A2B5fEA9D1F';
+const PASSPORT = '0x35a267671d8EDD607B2056A9a13E7ba7CF53c8b3';
+const VD_NFT = '0xfc32a9895C78CE00A1047d602Bd81Ea8134CC32b';
+const ZERO = '0x0000000000000000000000000000000000000000';
+
+const ABI = parseAbi([
+  'function getCurrentTokenId() view returns (uint256)',
+  'function xTokensCount() view returns (uint208)',
+  'function isXToken(uint256) view returns (bool)',
+  'function getTokenLevel(uint256) view returns (uint8)',
+  'function currentRoundId() view returns (uint256)',
+  'function roundSnapshot(uint256) view returns (uint256)',
+  'function roundDeadline(uint256) view returns (uint256)',
+  'function hasVoted(uint256 roundId, address user) view returns (bool)',
+  'function getSelectedTokenIdAtBlock(address owner, uint48 blockNumber) view returns (uint256)',
+  'function levelOf(uint256 tokenId) view returns (uint256)',
+  'function userRoundActionCount(address user, uint256 round) view returns (uint256)',
+  'function balanceOf(address) view returns (uint256)',
+  'function tokenOfOwnerByIndex(address, uint256) view returns (uint256)',
+  'function getPoolAddress(uint256) view returns (address)',
+]);
+const T_TRANSFER = toEventSelector('Transfer(address,address,uint256)');
+const T_MGR_ADD = toEventSelector('TokenManagerAdded(uint256,address)');
+const T_MGR_REM = toEventSelector('TokenManagerRemoved(uint256,address)');
+// Before StargateNFT V3, node managers lived in NodeManagement.
+const NODE_MGMT = '0xB0EF9D89C6b49CbA6BBF86Bf2FDf0Eee4968c6AB';
+const T_NODE_DELEG = toEventSelector('NodeDelegated(uint256,address,bool)');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let calls = 0;
+async function post(p, b) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(NODE + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+      if (r.ok) { calls++; return await r.json(); }
+      if (i >= 6) throw new Error(`HTTP ${r.status} ${p}`);
+    } catch (e) {
+      if (i >= 6) throw e;
+    }
+    await sleep(1500 * (i + 1));
+  }
+}
+async function get(p) {
+  for (let i = 0; ; i++) {
+    const r = await fetch(NODE + p);
+    if (r.ok) return r.json();
+    if (i >= 6) throw new Error(`HTTP ${r.status} ${p}`);
+    await sleep(1500 * (i + 1));
+  }
+}
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i], i);
+    }
+  }));
+  return out;
+}
+
+const enc = (fn, args = []) => encodeFunctionData({ abi: ABI, functionName: fn, args });
+const dec = (fn, data) => {
+  const f = ABI.find((x) => x.name === fn);
+  return decodeAbiParameters(f.outputs, data)[0];
+};
+
+// Multi-clause read. A reverted clause stops every clause after it, so the
+// remainder is re-sent. Returns hex data per clause, or null if it reverted.
+async function callAll(clauses) {
+  const out = new Array(clauses.length).fill(undefined);
+  const chunks = [];
+  for (let i = 0; i < clauses.length; i += BATCH) chunks.push(i);
+  await mapLimit(chunks, CONC, async (start) => {
+    let i = start;
+    const end = Math.min(start + BATCH, clauses.length);
+    while (i < end) {
+      const res = await post('/accounts/*', { clauses: clauses.slice(i, end).map(([to, data]) => ({ to, value: '0x0', data })) });
+      if (!Array.isArray(res) || res.length === 0) { out[i] = null; i++; continue; }
+      for (let k = 0; k < res.length; k++) {
+        const r = res[k];
+        out[i + k] = r.reverted ? null : r.data;
+        if (r.reverted) { i = i + k + 1; break; }
+        if (k === res.length - 1) i = i + res.length;
+      }
+    }
+  });
+  return out;
+}
+async function call1(to, fn, args = []) {
+  const [d] = await callAll([[to, enc(fn, args)]]);
+  if (d == null) throw new Error(`${fn} reverted`);
+  return dec(fn, d);
+}
+
+async function logs(criteriaSet, from, to) {
+  const out = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = await post('/logs/event', { range: { unit: 'block', from, to }, options: { offset, limit: 1000, includeIndexes: true }, criteriaSet, order: 'asc' });
+    out.push(...page);
+    if (page.length < 1000) break;
+  }
+  return out;
+}
+const pad32 = (n) => '0x' + BigInt(n).toString(16).padStart(64, '0');
+const addrOf = (topic) => ('0x' + topic.slice(26)).toLowerCase();
+
+const best = await get('/blocks/best');
+say(`best block ${best.number} (${new Date(best.timestamp * 1000).toISOString()})`);
+
+// ── 1. rounds ──
+const cur = Number(await call1(XAV, 'currentRoundId'));
+const curDeadline = Number(await call1(XAV, 'roundDeadline', [BigInt(cur)]));
+const lastDone = curDeadline < best.number ? cur : cur - 1;
+const rounds = [];
+for (let r = lastDone - N + 1; r <= lastDone; r++) rounds.push(r);
+const snaps = (await callAll(rounds.map((r) => [XAV, enc('roundSnapshot', [BigInt(r)])]))).map((d) => Number(dec('roundSnapshot', d)));
+say(`current round ${cur}; scanning ${N} completed rounds ${rounds[0]}–${rounds.at(-1)} (snapshots ${snaps[0]}–${snaps.at(-1)})`);
+
+// ── 2. X-nodes today ──
+const maxId = Number(await call1(STARGATE_NFT, 'getCurrentTokenId'));
+const xCount = Number(await call1(STARGATE_NFT, 'xTokensCount'));
+const ids = Array.from({ length: maxId }, (_, i) => i + 1);
+const isX = await callAll(ids.map((id) => [STARGATE_NFT, enc('isXToken', [BigInt(id)])]));
+const xIds = ids.filter((_, i) => isX[i] != null && dec('isXToken', isX[i]) === true);
+const lv = await callAll(xIds.map((id) => [STARGATE_NFT, enc('getTokenLevel', [BigInt(id)])]));
+const levelCount = {};
+xIds.forEach((id, i) => { const l = lv[i] == null ? 'n/a' : Number(dec('getTokenLevel', lv[i])); levelCount[l] = (levelCount[l] ?? 0) + 1; });
+say(`token ids scanned 1–${maxId}; X-nodes found ${xIds.length} (contract xTokensCount says ${xCount}); by StargateNFT level ${JSON.stringify(levelCount)}`);
+
+// ── 3. owner and manager history per X-node ──
+const ownerHist = new Map(); // id → [[block, owner]] ascending
+const mgrHist = new Map(); // id → [[block, manager|null]]
+const groups = [];
+for (let i = 0; i < xIds.length; i += 10) groups.push(xIds.slice(i, i + 10));
+await mapLimit(groups, CONC, async (g) => {
+  const tl = await logs(g.map((id) => ({ address: STARGATE_NFT, topic0: T_TRANSFER, topic3: pad32(id) })), 0, best.number);
+  for (const l of tl) {
+    const id = Number(BigInt(l.topics[3]));
+    if (!ownerHist.has(id)) ownerHist.set(id, []);
+    ownerHist.get(id).push([l.meta.blockNumber, addrOf(l.topics[2])]);
+  }
+  const ml = await logs(g.flatMap((id) => [
+    { address: STARGATE_NFT, topic0: T_MGR_ADD, topic1: pad32(id) },
+    { address: STARGATE_NFT, topic0: T_MGR_REM, topic1: pad32(id) },
+  ]), 0, best.number);
+  for (const l of ml) {
+    const id = Number(BigInt(l.topics[1]));
+    if (!mgrHist.has(id)) mgrHist.set(id, []);
+    mgrHist.get(id).push([l.meta.blockNumber, l.topics[0] === T_MGR_ADD ? addrOf(l.topics[2]) : null]);
+  }
+  const nl = await logs(g.map((id) => ({ address: NODE_MGMT, topic0: T_NODE_DELEG, topic1: pad32(id) })), 0, best.number);
+  for (const l of nl) {
+    const id = Number(BigInt(l.topics[1]));
+    const delegated = BigInt(l.data.slice(0, 66)) !== 0n;
+    if (!mgrHist.has(id)) mgrHist.set(id, []);
+    mgrHist.get(id).push([l.meta.blockNumber, delegated ? addrOf(l.topics[2]) : null]);
+  }
+});
+const at = (hist, block) => {
+  let v;
+  for (const [b, x] of hist ?? []) { if (b <= block) v = x; else break; }
+  return v;
+};
+for (const h of ownerHist.values()) h.sort((a, b) => a[0] - b[0]);
+for (const h of mgrHist.values()) h.sort((a, b) => a[0] - b[0]);
+const noTransfer = xIds.filter((id) => !ownerHist.has(id)).length;
+say(`ownership history for ${ownerHist.size} X-nodes (${noTransfer} without a Transfer log); ${mgrHist.size} have manager events`);
+
+// ── 4. veDelegate pools owned today, per wallet ──
+const allWallets = new Set();
+const perRound = rounds.map((r, k) => {
+  const S = snaps[k];
+  const nodes = [];
+  for (const id of xIds) {
+    const owner = at(ownerHist.get(id), S);
+    if (!owner || owner === ZERO) continue; // not minted yet at S, or burned
+    let mgr = at(mgrHist.get(id), S) ?? null;
+    if (mgr === owner) mgr = null;
+    nodes.push({ id, owner, mgr });
+    allWallets.add(owner);
+    if (mgr) allWallets.add(mgr);
+  }
+  return nodes;
+});
+const wl = [...allWallets];
+const vdBal = await callAll(wl.map((w) => [VD_NFT, enc('balanceOf', [w])]));
+const poolsOf = new Map();
+const vdIdx = [];
+wl.forEach((w, i) => { const n = vdBal[i] == null ? 0 : Number(dec('balanceOf', vdBal[i])); for (let j = 0; j < n; j++) vdIdx.push([w, j]); });
+const tok = await callAll(vdIdx.map(([w, j]) => [VD_NFT, enc('tokenOfOwnerByIndex', [w, BigInt(j)])]));
+const poolCalls = vdIdx.map((_, i) => (tok[i] == null ? null : [VD_NFT, enc('getPoolAddress', [dec('tokenOfOwnerByIndex', tok[i])])]));
+const poolRes = await callAll(poolCalls.filter(Boolean));
+let pi = 0;
+vdIdx.forEach(([w], i) => {
+  if (!poolCalls[i]) return;
+  const d = poolRes[pi++];
+  if (d == null) return;
+  const p = dec('getPoolAddress', d).toLowerCase();
+  if (p === ZERO) return;
+  if (!poolsOf.has(w)) poolsOf.set(w, []);
+  poolsOf.get(w).push(p);
+});
+say(`${wl.length} distinct owner/manager wallets across the window; ${poolsOf.size} own veDelegate pools (${[...poolsOf.values()].flat().length} pools)`);
+
+// ── 5. per round: vote → actions → GM ──
+const qualRounds = new Map(); // id → rounds qualified
+const qualOwnerOnly = new Map();
+const rows = [];
+for (let k = 0; k < rounds.length; k++) {
+  const r = rounds[k];
+  const S = snaps[k];
+  const nodes = perRound[k];
+  const ws = new Set();
+  for (const n of nodes) { ws.add(n.owner); if (n.mgr) ws.add(n.mgr); }
+  const wv = [...ws];
+  const voteTargets = [];
+  for (const w of wv) { voteTargets.push([w, w]); for (const p of poolsOf.get(w) ?? []) voteTargets.push([w, p]); }
+  const vr = await callAll(voteTargets.map(([, a]) => [XAV, enc('hasVoted', [BigInt(r), a])]));
+  const voted = new Map(); // wallet → { direct, viaPool }
+  voteTargets.forEach(([w, a], i) => {
+    if (vr[i] == null || !dec('hasVoted', vr[i])) return;
+    const v = voted.get(w) ?? { direct: false, pool: false };
+    if (a === w) v.direct = true; else v.pool = true;
+    voted.set(w, v);
+  });
+  const voters = [...voted.keys()];
+  const ac = await callAll(voters.map((w) => [PASSPORT, enc('userRoundActionCount', [w, BigInt(r)])]));
+  const actions = new Map();
+  voters.forEach((w, i) => actions.set(w, ac[i] == null ? null : Number(dec('userRoundActionCount', ac[i]))));
+  const gmCand = voters;
+  const gs = await callAll(gmCand.map((w) => [GM, enc('getSelectedTokenIdAtBlock', [w, S])]));
+  const gmTok = new Map();
+  gmCand.forEach((w, i) => { const t = gs[i] == null ? 0n : dec('getSelectedTokenIdAtBlock', gs[i]); if (t !== 0n) gmTok.set(w, t); });
+  const lvRes = await callAll([...gmTok.values()].map((t) => [GM, enc('levelOf', [t])]));
+  const gmLevel = new Map();
+  [...gmTok.keys()].forEach((w, i) => gmLevel.set(w, lvRes[i] == null ? null : Number(dec('levelOf', lvRes[i]))));
+
+  let nVoted = 0, nVotedGM = 0, nVoted4 = 0, nQual = 0, nQualOwner = 0, nViaPoolOnly = 0, actionsUnread = 0;
+  const qualWallets = new Set();
+  const tier = { earth: 0, moonPlus: 0, unknown: 0 };
+  for (const n of nodes) {
+    const cands = [n.owner, n.mgr].filter(Boolean);
+    const vw = cands.filter((w) => voted.has(w));
+    if (vw.length) nVoted++;
+    if (vw.some((w) => gmTok.has(w))) nVotedGM++;
+    if (vw.some((w) => (actions.get(w) ?? 0) >= 4)) nVoted4++;
+    for (const w of vw) if (actions.get(w) == null) actionsUnread++;
+    const q = vw.filter((w) => gmTok.has(w) && (actions.get(w) ?? 0) >= 4);
+    if (q.length) {
+      nQual++;
+      qualRounds.set(n.id, (qualRounds.get(n.id) ?? 0) + 1);
+      const w = q.includes(n.owner) ? n.owner : q[0];
+      qualWallets.add(w);
+      if (!voted.get(w).direct) nViaPoolOnly++;
+      const l = gmLevel.get(w);
+      if (l == null) tier.unknown++; else if (l <= 1) tier.earth++; else tier.moonPlus++;
+      if (q.includes(n.owner)) { nQualOwner++; qualOwnerOnly.set(n.id, (qualOwnerOnly.get(n.id) ?? 0) + 1); }
+    }
+  }
+  const row = { round: r, snapshot: S, xNodes: nodes.length, voted: nVoted, votedAndGM: nVotedGM, voted4Actions: nVoted4, qualified: nQual, qualifiedOwnerOnly: nQualOwner, qualifiedUniqueWallets: qualWallets.size, qualifiedVoteOnlyViaPool: nViaPoolOnly, qualifiedGmEarth: tier.earth, qualifiedGmMoonPlus: tier.moonPlus, qualifiedGmLevelUnread: tier.unknown, actionReadsFailed: actionsUnread };
+  rows.push(row);
+  say(`round ${r}: X-nodes ${row.xNodes} | voted ${row.voted} | voted+GM ${row.votedAndGM} | voted+4 actions ${row.voted4Actions} | ALL THREE ${row.qualified} (owner wallet ${row.qualifiedOwnerOnly}; ${row.qualifiedUniqueWallets} unique wallets; vote only via veDelegate ${row.qualifiedVoteOnlyViaPool}) | GM Earth ${row.qualifiedGmEarth} / Moon+ ${row.qualifiedGmMoonPlus}${row.qualifiedGmLevelUnread ? ' / ?' + row.qualifiedGmLevelUnread : ''}${row.actionReadsFailed ? ' | WARN action reads failed ' + row.actionReadsFailed : ''}`);
+}
+
+// ── 6. across the window ──
+const dist = (m) => {
+  const v = [...m.values()];
+  const ge = (k) => v.filter((x) => x >= k).length;
+  return { anyRound: v.length, ge10: ge(10), ge25: ge(25), ge40: ge(40), all: ge(N), histogram: Object.fromEntries(Array.from({ length: N }, (_, i) => [i + 1, v.filter((x) => x === i + 1).length])) };
+};
+const q = rows.map((x) => x.qualified);
+const summary = {
+  kind: 'xnodes', at: new Date(best.timestamp * 1000).toISOString(), bestBlock: best.number, rounds: [rounds[0], rounds.at(-1)], xNodesToday: xIds.length, xTokensCount: xCount,
+  perRound: rows,
+  qualifiedPerRound: { min: Math.min(...q), max: Math.max(...q), mean: +(q.reduce((a, b) => a + b, 0) / q.length).toFixed(1), median: [...q].sort((a, b) => a - b)[Math.floor(q.length / 2)] },
+  nodesByRoundsQualified: dist(qualRounds),
+  nodesByRoundsQualifiedOwnerOnly: dist(qualOwnerOnly),
+  nodeCalls: calls,
+};
+say(`ACROSS ${N} ROUNDS: qualified per round min ${summary.qualifiedPerRound.min}, median ${summary.qualifiedPerRound.median}, mean ${summary.qualifiedPerRound.mean}, max ${summary.qualifiedPerRound.max}`);
+say(`X-nodes that qualified in ≥1 round ${summary.nodesByRoundsQualified.anyRound}, ≥10 ${summary.nodesByRoundsQualified.ge10}, ≥25 ${summary.nodesByRoundsQualified.ge25}, ≥40 ${summary.nodesByRoundsQualified.ge40}, all ${N} ${summary.nodesByRoundsQualified.all}`);
+say(`owner wallet only: ≥1 ${summary.nodesByRoundsQualifiedOwnerOnly.anyRound}, ≥10 ${summary.nodesByRoundsQualifiedOwnerOnly.ge10}, ≥25 ${summary.nodesByRoundsQualifiedOwnerOnly.ge25}, ≥40 ${summary.nodesByRoundsQualifiedOwnerOnly.ge40}, all ${N} ${summary.nodesByRoundsQualifiedOwnerOnly.all}`);
+say(`histogram (rounds qualified → X-nodes): ${JSON.stringify(summary.nodesByRoundsQualified.histogram)}`);
+say(`SUMMARY-JSON ${JSON.stringify(summary)}`);
+await mkdir('investigate', { recursive: true });
+await writeFile('investigate/out.json', JSON.stringify(summary));
+say(`done, ${calls} node calls`);

@@ -67,6 +67,11 @@ if (String(target).startsWith('link:')) {
   await import('./link.mjs');
   process.exit(0);
 }
+if (String(target).startsWith('xnodes:')) {
+  process.env.APP = target;
+  await import('./xnodes.mjs');
+  process.exit(0);
+}
 if (target === 'proceeds') {
   await import('./proceeds.mjs');
   process.exit(0);
