@@ -48,6 +48,8 @@ const XAV = '0x89A00Bb0947a30FF95BEeF77a66AEdE3842Fe5B7';
 const GM = '0x93B8cD34A7Fc4f53271b9011161F7A2B5fEA9D1F';
 const PASSPORT = '0x35a267671d8EDD607B2056A9a13E7ba7CF53c8b3';
 const VD_NFT = '0xfc32a9895C78CE00A1047d602Bd81Ea8134CC32b';
+const B3TR = '0x5ef79995FE8a89e0812330E4378eB2660ceDe699';
+const VOT3 = '0x76Ca782B59C74d088C7D2Cce2f211BC00836c602';
 const RESOLVE_UTILS = '0xA11413086e163e41901bb81fdc5617c975Fa5a1A';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
@@ -354,6 +356,38 @@ for (const h of await mapLimit([...knownPools].slice(0, 200), CONC, codeHash)) f
 const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 12);
 say(`OTHER contracts by .vet name pattern: ${JSON.stringify(top(nameCount))}`);
 say(`OTHER contracts by bytecode family: ${JSON.stringify(top(famOther))}`);
+// ── 4d. money trail: voting contracts an X-node wallet sent B3TR/VOT3 to (or
+// got B3TR/VOT3 from), whatever their owner() says. Catches a vault whose
+// owner() is the protocol rather than the user. Blocks 0..last deadline.
+const bigOwnerSet = new Set([...votersPerOwner].filter(([, n]) => n > 20).map(([o]) => o));
+const bigOwned = [...ownerOfVoter].filter(([, o]) => bigOwnerSet.has(o)).map(([v]) => v);
+const bigName = {}, bigFam = {};
+(await names(bigOwned.slice(0, 300))).forEach((n) => { const k = suffix(n); bigName[k] = (bigName[k] ?? 0) + 1; });
+for (const h of await mapLimit(bigOwned.slice(0, 100), CONC, codeHash)) bigFam[h] = (bigFam[h] ?? 0) + 1;
+const bigOwnerNames = (await names([...bigOwnerSet])).map(suffix);
+say(`owners of >20 voting contracts: name pattern ${JSON.stringify(bigOwnerNames)}; their contracts by name ${JSON.stringify(top(bigName))}, by bytecode family (first 100) ${JSON.stringify(top(bigFam))}`);
+const attributed = new Set([...ownerOfVoter].filter(([, o]) => allWallets.has(o)).map(([v]) => v));
+const contractVoter = (a) => ownerOfVoter.has(a) && !allWallets.has(a) && !attributed.has(a);
+const depIn = new Map(), depOut = new Map(); // contract → Set(X-node wallet)
+const addLink = (m, c, w) => { if (!m.has(c)) m.set(c, new Set()); m.get(c).add(w); };
+let tokenLogs = 0;
+for (const token of [B3TR, VOT3]) {
+  await mapLimit(wGroups, CONC, async (g) => {
+    const pads = g.map((w) => '0x' + '0'.repeat(24) + w.slice(2));
+    const sent = await logs(pads.map((t) => ({ address: token, topic0: T_TRANSFER, topic1: t })), 0, lastDeadline);
+    for (const l of sent) { tokenLogs++; const to = addrOf(l.topics[2]); if (contractVoter(to)) addLink(depIn, to, addrOf(l.topics[1])); }
+    const got = await logs(pads.map((t) => ({ address: token, topic0: T_TRANSFER, topic2: t })), 0, lastDeadline);
+    for (const l of got) { tokenLogs++; const fr = addrOf(l.topics[1]); if (contractVoter(fr)) addLink(depOut, fr, addrOf(l.topics[2])); }
+  });
+}
+const moneyOf = new Map(); // X-node wallet → voting contracts it funded
+for (const [c, ws] of depIn) for (const w of ws) { if (!moneyOf.has(w)) moneyOf.set(w, new Set()); moneyOf.get(w).add(c); }
+const multi = [...depIn.values()].filter((x) => x.size > 1).length;
+const inBig = [...depIn.keys()].filter((c) => bigOwnerSet.has(ownerOfVoter.get(c))).length;
+const outOnly = [...depOut.keys()].filter((c) => !depIn.has(c)).length;
+const depName = {};
+(await names([...depIn.keys()].slice(0, 300))).forEach((n) => { const k = suffix(n); depName[k] = (depName[k] ?? 0) + 1; });
+say(`money trail (${tokenLogs} B3TR/VOT3 transfers of X-node wallets): ${depIn.size} other voting contracts were FUNDED by ${moneyOf.size} X-node wallets (${multi} funded by >1 X-node wallet; ${inBig} belong to a >20-contract owner); ${outOnly} more only PAID an X-node wallet (not credited); funded ones by name ${JSON.stringify(top(depName))}`);
 say(`(for comparison) veDelegate NFT pools by name pattern: ${JSON.stringify(top(nameCountPools))}; by bytecode family: ${JSON.stringify(top(famPools))}`);
 
 // ── 5. per round: vote → actions → GM ──
@@ -383,6 +417,12 @@ for (let k = 0; k < rounds.length; k++) {
   for (const w of wv) {
     const hv = !!voted.get(w)?.direct;
     if (hv === vset.has(w)) evDirectAgree++; else evDirectDiffer++;
+    for (const c of moneyOf.get(w) ?? []) {
+      if (!vset.has(c)) continue;
+      const v = voted.get(w) ?? { direct: false, pool: false };
+      v.money = true;
+      voted.set(w, v);
+    }
     for (const c of otherOf.get(w) ?? []) {
       if (!vset.has(c)) continue;
       const v = voted.get(w) ?? { direct: false, pool: false };
@@ -391,6 +431,7 @@ for (let k = 0; k < rounds.length; k++) {
     }
   }
   const oldVote = (w) => { const v = voted.get(w); return !!v && (v.direct || v.pool); };
+  const noMoney = (w) => { const v = voted.get(w); return !!v && (v.direct || v.pool || v.other); };
   const voters = [...voted.keys()];
   const ac = await callAll(voters.map((w) => [PASSPORT, enc('userRoundActionCount', [w, BigInt(r)])]));
   const actions = new Map();
@@ -411,7 +452,7 @@ for (let k = 0; k < rounds.length; k++) {
   [...gmTok.keys()].forEach((w, i) => gmLevel.set(w, lvRes[i] == null ? null : Number(dec('levelOf', lvRes[i]))));
 
   let nVoted = 0, nVotedGM = 0, nVoted4 = 0, nQual = 0, nQualOwner = 0, nViaPoolOnly = 0, actionsUnread = 0;
-  let nVotedOld = 0, nQualOld = 0, nViaOtherOnly = 0;
+  let nVotedOld = 0, nQualOld = 0, nViaOtherOnly = 0, nVotedNoMoney = 0, nQualNoMoney = 0;
   const qualWallets = new Set();
   const tier = { earth: 0, moonPlus: 0, unknown: 0 };
   for (const n of nodes) {
@@ -425,6 +466,8 @@ for (let k = 0; k < rounds.length; k++) {
     if (vw.some(oldVote)) nVotedOld++;
     if (q.some(oldVote)) { nQualOld++; qualRoundsOld.set(n.id, (qualRoundsOld.get(n.id) ?? 0) + 1); }
     if (q.length && !q.some(oldVote)) nViaOtherOnly++;
+    if (vw.some(noMoney)) nVotedNoMoney++;
+    if (q.some(noMoney)) nQualNoMoney++;
     if (q.length) {
       nQual++;
       qualRounds.set(n.id, (qualRounds.get(n.id) ?? 0) + 1);
@@ -436,9 +479,9 @@ for (let k = 0; k < rounds.length; k++) {
       if (q.includes(n.owner)) { nQualOwner++; qualOwnerOnly.set(n.id, (qualOwnerOnly.get(n.id) ?? 0) + 1); }
     }
   }
-  const row = { round: r, snapshot: S, xNodes: nodes.length, voted: nVoted, votedAndGM: nVotedGM, voted4Actions: nVoted4, qualified: nQual, qualifiedOwnerOnly: nQualOwner, qualifiedUniqueWallets: qualWallets.size, qualifiedVoteOnlyViaPool: nViaPoolOnly, qualifiedGmEarth: tier.earth, qualifiedGmMoonPlus: tier.moonPlus, qualifiedGmLevelUnread: tier.unknown, getterAgree4: getterAgree, getterDiffer4: getterDiffer, getterZeroButEvents: getterZeroEventsPositive, votedOld: nVotedOld, qualifiedOld: nQualOld, qualifiedOnlyViaOtherContract: nViaOtherOnly, directVoteEventVsHasVoted: { agree: evDirectAgree, differ: evDirectDiffer } };
+  const row = { round: r, snapshot: S, xNodes: nodes.length, voted: nVoted, votedAndGM: nVotedGM, voted4Actions: nVoted4, qualified: nQual, qualifiedOwnerOnly: nQualOwner, qualifiedUniqueWallets: qualWallets.size, qualifiedVoteOnlyViaPool: nViaPoolOnly, qualifiedGmEarth: tier.earth, qualifiedGmMoonPlus: tier.moonPlus, qualifiedGmLevelUnread: tier.unknown, getterAgree4: getterAgree, getterDiffer4: getterDiffer, getterZeroButEvents: getterZeroEventsPositive, votedOld: nVotedOld, qualifiedOld: nQualOld, qualifiedOnlyViaOtherContract: nViaOtherOnly, votedWithoutMoneyTrail: nVotedNoMoney, qualifiedWithoutMoneyTrail: nQualNoMoney, directVoteEventVsHasVoted: { agree: evDirectAgree, differ: evDirectDiffer } };
   rows.push(row);
-  say(`round ${r}: X-nodes ${row.xNodes} | voted ${row.voted} | voted+GM ${row.votedAndGM} | voted+4 actions ${row.voted4Actions} | ALL THREE ${row.qualified} (owner wallet ${row.qualifiedOwnerOnly}; ${row.qualifiedUniqueWallets} unique wallets; vote only via veDelegate ${row.qualifiedVoteOnlyViaPool}) | L2E/other-contract: voted ${row.votedOld}→${row.voted}, all three ${row.qualifiedOld}→${row.qualified} (${row.qualifiedOnlyViaOtherContract} only via other contract) | vote event vs hasVoted agree ${evDirectAgree} differ ${evDirectDiffer} | GM Earth ${row.qualifiedGmEarth} / Moon+ ${row.qualifiedGmMoonPlus}${row.qualifiedGmLevelUnread ? ' / ?' + row.qualifiedGmLevelUnread : ''} | 4-action check vs passport counter: agree ${row.getterAgree4}, differ ${row.getterDiffer4} (counter 0 but events>0: ${row.getterZeroButEvents})`);
+  say(`round ${r}: X-nodes ${row.xNodes} | voted ${row.voted} | voted+GM ${row.votedAndGM} | voted+4 actions ${row.voted4Actions} | ALL THREE ${row.qualified} (owner wallet ${row.qualifiedOwnerOnly}; ${row.qualifiedUniqueWallets} unique wallets; vote only via veDelegate ${row.qualifiedVoteOnlyViaPool}) | L2E/other-contract: voted ${row.votedOld}→${row.voted}, all three ${row.qualifiedOld}→${row.qualified} (${row.qualifiedOnlyViaOtherContract} only via other contract; owner() only: voted ${nVotedNoMoney}, all three ${nQualNoMoney}) | vote event vs hasVoted agree ${evDirectAgree} differ ${evDirectDiffer} | GM Earth ${row.qualifiedGmEarth} / Moon+ ${row.qualifiedGmMoonPlus}${row.qualifiedGmLevelUnread ? ' / ?' + row.qualifiedGmLevelUnread : ''} | 4-action check vs passport counter: agree ${row.getterAgree4}, differ ${row.getterDiffer4} (counter 0 but events>0: ${row.getterZeroButEvents})`);
 }
 
 // ── 6. across the window ──
@@ -455,6 +498,7 @@ const summary = {
   nodesByRoundsQualified: dist(qualRounds),
   nodesByRoundsQualifiedOwnerOnly: dist(qualOwnerOnly),
   nodesByRoundsQualifiedWithoutOtherContracts: dist(qualRoundsOld),
+  moneyTrail: { fundedContracts: depIn.size, fundingWallets: moneyOf.size, fundedByMoreThanOne: multi, inBigOwner: inBig, paidOnly: outOnly, byName: top(depName), bigOwnerNames, bigName: top(bigName), bigFam: top(bigFam) },
   otherContracts: { owned: others.length, wallets: otherOf.size, byName: top(nameCount), byCode: top(famOther), poolsByName: top(nameCountPools), poolsByCode: top(famPools) },
   nodeCalls: calls,
 };
