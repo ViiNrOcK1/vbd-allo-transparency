@@ -64,6 +64,11 @@ const ABI = parseAbi([
   'function hasVoted(uint256 roundId, address user) view returns (bool)',
   'function getSelectedTokenIdAtBlock(address owner, uint48 blockNumber) view returns (uint256)',
   'function levelOf(uint256 tokenId) view returns (uint256)',
+  'function getLevelAfterDetachingNodes(uint256 tokenId) view returns (uint256)',
+  'function getB3TRdonated(uint256 tokenId) view returns (uint256)',
+  'function getNodeIdAttached(uint256 tokenId) view returns (uint256)',
+  'function getB3TRtoUpgradeToLevel(uint256 level) view returns (uint256)',
+  'function MAX_LEVEL() view returns (uint256)',
   'function userRoundActionCount(address user, uint256 round) view returns (uint256)',
   'function balanceOf(address) view returns (uint256)',
   'function tokenOfOwnerByIndex(address, uint256) view returns (uint256)',
@@ -198,7 +203,8 @@ const isX = await callAll(ids.map((id) => [STARGATE_NFT, enc('isXToken', [BigInt
 const xIds = ids.filter((_, i) => isX[i] != null && dec('isXToken', isX[i]) === true);
 const lv = await callAll(xIds.map((id) => [STARGATE_NFT, enc('getTokenLevel', [BigInt(id)])]));
 const levelCount = {};
-xIds.forEach((id, i) => { const l = lv[i] == null ? 'n/a' : Number(dec('getTokenLevel', lv[i])); levelCount[l] = (levelCount[l] ?? 0) + 1; });
+const nodeLevel = new Map();
+xIds.forEach((id, i) => { const l = lv[i] == null ? 'n/a' : Number(dec('getTokenLevel', lv[i])); nodeLevel.set(id, l); levelCount[l] = (levelCount[l] ?? 0) + 1; });
 say(`token ids scanned 1–${maxId}; X-nodes found ${xIds.length} (contract xTokensCount says ${xCount}); by StargateNFT level ${JSON.stringify(levelCount)}`);
 
 // ── 3. owner and manager history per X-node ──
@@ -393,6 +399,27 @@ say(`(for comparison) veDelegate NFT pools by name pattern: ${JSON.stringify(top
 // ── 5. per round: vote → actions → GM ──
 const qualRounds = new Map(); // id → rounds qualified
 const qualOwnerOnly = new Map();
+// ── Scenario 3 (BreakingBallz, Discourse 897 #8/#14): voting 10% / PAID Moon+
+// GM 30% / 4+ actions 60%, tier multipliers VeThor X 1.1, Strength X 1.5,
+// Thunder X 2.5, Mjolnir X 3.0, pool 66,483 B3TR per round. Voting is treated
+// as the gate (a node that did not vote scores 0). "Paid" = the GM's level
+// with node boosts removed: getLevelAfterDetachingNodes(token) >= 2, i.e.
+// B3TR was donated to reach Moon; cross-checked against getB3TRdonated and
+// the upgrade cost table. Levels are read TODAY.
+const S3_POOL = 66483, S3_W = { vote: 0.1, paid: 0.3, act: 0.6 };
+const S3_MULT = { 4: 1.1, 5: 1.5, 6: 2.5, 7: 3.0 };
+const S3_NAME = { 4: 'VeThor X', 5: 'Strength X', 6: 'Thunder X', 7: 'Mjolnir X' };
+let maxLv = 10;
+try { maxLv = Number(await call1(GM, 'MAX_LEVEL')); } catch {}
+const upCost = await callAll(Array.from({ length: maxLv - 1 }, (_, i) => [GM, enc('getB3TRtoUpgradeToLevel', [BigInt(i + 2)])]));
+const costs = upCost.map((d) => (d == null ? null : dec('getB3TRtoUpgradeToLevel', d)));
+const paidFromDonated = (d) => { if (d == null || costs.some((c) => c == null)) return null; let lvl = 1, cum = 0n; for (let i = 0; i < costs.length; i++) { cum += costs[i]; if (d >= cum) lvl = i + 2; else break; } return lvl; };
+say(`GM max level ${maxLv}; upgrade costs (B3TR) ${JSON.stringify(costs.map((c) => (c == null ? null : Number(c / 10n ** 18n))))}`);
+const paidLvl = new Map(), paidLvlDon = new Map(), attachedNode = new Map();
+const fullPaidRounds = new Map();
+const s3Acc = {}; // tier → { full:[sum,n], paidVote:[..], actVote:[..], voteOnly:[..] }
+const s3Add = (tierName, cat, v) => { s3Acc[tierName] ??= {}; const a = (s3Acc[tierName][cat] ??= [0, 0]); a[0] += v; a[1]++; };
+let paidCheck = { agree: 0, differ: 0, unread: 0 };
 const qualRoundsOld = new Map();
 const rows = [];
 for (let k = 0; k < rounds.length; k++) {
@@ -450,6 +477,23 @@ for (let k = 0; k < rounds.length; k++) {
   const lvRes = await callAll([...gmTok.values()].map((t) => [GM, enc('levelOf', [t])]));
   const gmLevel = new Map();
   [...gmTok.keys()].forEach((w, i) => gmLevel.set(w, lvRes[i] == null ? null : Number(dec('levelOf', lvRes[i]))));
+  const needTok = [...new Set([...gmTok.values()].map(String))].filter((t) => !paidLvl.has(t));
+  if (needTok.length) {
+    const pr = await callAll(needTok.map((t) => [GM, enc('getLevelAfterDetachingNodes', [BigInt(t)])]));
+    const dr = await callAll(needTok.map((t) => [GM, enc('getB3TRdonated', [BigInt(t)])]));
+    const nr = await callAll(needTok.map((t) => [GM, enc('getNodeIdAttached', [BigInt(t)])]));
+    needTok.forEach((t, i) => {
+      const a = pr[i] == null ? null : Number(dec('getLevelAfterDetachingNodes', pr[i]));
+      const b = paidFromDonated(dr[i] == null ? null : dec('getB3TRdonated', dr[i]));
+      paidLvl.set(t, a ?? b);
+      paidLvlDon.set(t, b);
+      attachedNode.set(t, nr[i] == null ? null : dec('getNodeIdAttached', nr[i]) !== 0n);
+      if (a == null || b == null) paidCheck.unread++; else if ((a >= 2) === (b >= 2)) paidCheck.agree++; else paidCheck.differ++;
+    });
+  }
+  const isPaidMoon = (w) => { const t = gmTok.get(w); if (t == null) return false; const p = paidLvl.get(String(t)); return p != null && p >= 2; };
+  const s3 = []; // [nodeId, mult, score, cat]
+  let s3Voted = 0, s3Paid = 0, s3Act = 0, s3Full = 0, s3FullOneWallet = 0, qualGiftedOnly = 0, qualEarth = 0, qualAttached = 0;
 
   let nVoted = 0, nVotedGM = 0, nVoted4 = 0, nQual = 0, nQualOwner = 0, nViaPoolOnly = 0, actionsUnread = 0;
   let nVotedOld = 0, nQualOld = 0, nViaOtherOnly = 0, nVotedNoMoney = 0, nQualNoMoney = 0;
@@ -468,6 +512,22 @@ for (let k = 0; k < rounds.length; k++) {
     if (q.length && !q.some(oldVote)) nViaOtherOnly++;
     if (vw.some(noMoney)) nVotedNoMoney++;
     if (q.some(noMoney)) nQualNoMoney++;
+    if (vw.length) {
+      s3Voted++;
+      const pm = vw.some(isPaidMoon), ac = vw.some((w) => (actions.get(w) ?? 0) >= 4);
+      if (pm) s3Paid++;
+      if (ac) s3Act++;
+      if (pm && ac) { s3Full++; fullPaidRounds.set(n.id, (fullPaidRounds.get(n.id) ?? 0) + 1); }
+      if (vw.some((w) => isPaidMoon(w) && (actions.get(w) ?? 0) >= 4)) s3FullOneWallet++;
+      const m = S3_MULT[nodeLevel.get(n.id)] ?? 1;
+      s3.push([n.id, m, S3_W.vote + (pm ? S3_W.paid : 0) + (ac ? S3_W.act : 0), pm && ac ? 'full' : pm ? 'paidVote' : ac ? 'actVote' : 'voteOnly']);
+    }
+    if (q.length) {
+      const wq = q.includes(n.owner) ? n.owner : q[0];
+      const t = gmTok.get(wq);
+      if ((gmLevel.get(wq) ?? 0) <= 1) qualEarth++; else if (!isPaidMoon(wq)) qualGiftedOnly++;
+      if (t != null && attachedNode.get(String(t))) qualAttached++;
+    }
     if (q.length) {
       nQual++;
       qualRounds.set(n.id, (qualRounds.get(n.id) ?? 0) + 1);
@@ -479,7 +539,11 @@ for (let k = 0; k < rounds.length; k++) {
       if (q.includes(n.owner)) { nQualOwner++; qualOwnerOnly.set(n.id, (qualOwnerOnly.get(n.id) ?? 0) + 1); }
     }
   }
-  const row = { round: r, snapshot: S, xNodes: nodes.length, voted: nVoted, votedAndGM: nVotedGM, voted4Actions: nVoted4, qualified: nQual, qualifiedOwnerOnly: nQualOwner, qualifiedUniqueWallets: qualWallets.size, qualifiedVoteOnlyViaPool: nViaPoolOnly, qualifiedGmEarth: tier.earth, qualifiedGmMoonPlus: tier.moonPlus, qualifiedGmLevelUnread: tier.unknown, getterAgree4: getterAgree, getterDiffer4: getterDiffer, getterZeroButEvents: getterZeroEventsPositive, votedOld: nVotedOld, qualifiedOld: nQualOld, qualifiedOnlyViaOtherContract: nViaOtherOnly, votedWithoutMoneyTrail: nVotedNoMoney, qualifiedWithoutMoneyTrail: nQualNoMoney, directVoteEventVsHasVoted: { agree: evDirectAgree, differ: evDirectDiffer } };
+  const W = s3.reduce((a, [, m, sc]) => a + m * sc, 0);
+  for (const [id, m, sc, cat] of s3) s3Add(S3_NAME[nodeLevel.get(id)] ?? 'other', cat, W ? (S3_POOL * m * sc) / W : 0);
+  const s3row = { voted: s3Voted, votedPaidMoon: s3Paid, voted4: s3Act, fullScore: s3Full, fullScoreOneWallet: s3FullOneWallet, qualifiedButGiftedOnlyGm: qualGiftedOnly, qualifiedEarthOnly: qualEarth, qualifiedGmHasNodeAttached: qualAttached };
+  say(`round ${r} SCENARIO3: voted ${s3Voted} | voted+PAID Moon+ ${s3Paid} | voted+4 actions ${s3Act} | FULL SCORE (vote+paid Moon+ +4) ${s3Full} (same wallet ${s3FullOneWallet}) | of the old all-three: Earth only ${qualEarth}, Moon+ only via node gift ${qualGiftedOnly}, GM has a node attached ${qualAttached}`);
+  const row = { s3: s3row, round: r, snapshot: S, xNodes: nodes.length, voted: nVoted, votedAndGM: nVotedGM, voted4Actions: nVoted4, qualified: nQual, qualifiedOwnerOnly: nQualOwner, qualifiedUniqueWallets: qualWallets.size, qualifiedVoteOnlyViaPool: nViaPoolOnly, qualifiedGmEarth: tier.earth, qualifiedGmMoonPlus: tier.moonPlus, qualifiedGmLevelUnread: tier.unknown, getterAgree4: getterAgree, getterDiffer4: getterDiffer, getterZeroButEvents: getterZeroEventsPositive, votedOld: nVotedOld, qualifiedOld: nQualOld, qualifiedOnlyViaOtherContract: nViaOtherOnly, votedWithoutMoneyTrail: nVotedNoMoney, qualifiedWithoutMoneyTrail: nQualNoMoney, directVoteEventVsHasVoted: { agree: evDirectAgree, differ: evDirectDiffer } };
   rows.push(row);
   say(`round ${r}: X-nodes ${row.xNodes} | voted ${row.voted} | voted+GM ${row.votedAndGM} | voted+4 actions ${row.voted4Actions} | ALL THREE ${row.qualified} (owner wallet ${row.qualifiedOwnerOnly}; ${row.qualifiedUniqueWallets} unique wallets; vote only via veDelegate ${row.qualifiedVoteOnlyViaPool}) | L2E/other-contract: voted ${row.votedOld}→${row.voted}, all three ${row.qualifiedOld}→${row.qualified} (${row.qualifiedOnlyViaOtherContract} only via other contract; owner() only: voted ${nVotedNoMoney}, all three ${nQualNoMoney}) | vote event vs hasVoted agree ${evDirectAgree} differ ${evDirectDiffer} | GM Earth ${row.qualifiedGmEarth} / Moon+ ${row.qualifiedGmMoonPlus}${row.qualifiedGmLevelUnread ? ' / ?' + row.qualifiedGmLevelUnread : ''} | 4-action check vs passport counter: agree ${row.getterAgree4}, differ ${row.getterDiffer4} (counter 0 but events>0: ${row.getterZeroButEvents})`);
 }
@@ -497,6 +561,9 @@ const summary = {
   qualifiedPerRound: { min: Math.min(...q), max: Math.max(...q), mean: +(q.reduce((a, b) => a + b, 0) / q.length).toFixed(1), median: [...q].sort((a, b) => a - b)[Math.floor(q.length / 2)] },
   nodesByRoundsQualified: dist(qualRounds),
   nodesByRoundsQualifiedOwnerOnly: dist(qualOwnerOnly),
+  scenario3: { pool: S3_POOL, weights: S3_W, mult: S3_MULT, paidCheck, nodesByRoundsFullScore: dist(fullPaidRounds),
+    perRound: (() => { const k = ['voted', 'votedPaidMoon', 'voted4', 'fullScore', 'fullScoreOneWallet', 'qualifiedButGiftedOnlyGm', 'qualifiedEarthOnly']; return Object.fromEntries(k.map((x) => { const v = rows.map((r) => r.s3[x]).sort((a, b) => a - b); return [x, { min: v[0], median: v[Math.floor(v.length / 2)], max: v.at(-1), last20mean: +(rows.slice(-20).reduce((a, r) => a + r.s3[x], 0) / 20).toFixed(1) }]; })); })(),
+    avgPayoutPerNodePerRound: Object.fromEntries(Object.entries(s3Acc).map(([t, o]) => [t, Object.fromEntries(Object.entries(o).map(([c, [sum, n]]) => [c, { avg: Math.round(sum / n), nodeRounds: n }]))])) },
   nodesByRoundsQualifiedWithoutOtherContracts: dist(qualRoundsOld),
   moneyTrail: { fundedContracts: depIn.size, fundingWallets: moneyOf.size, fundedByMoreThanOne: multi, inBigOwner: inBig, paidOnly: outOnly, byName: top(depName), bigOwnerNames, bigName: top(bigName), bigFam: top(bigFam) },
   otherContracts: { owned: others.length, wallets: otherOf.size, byName: top(nameCount), byCode: top(famOther), poolsByName: top(nameCountPools), poolsByCode: top(famPools) },
@@ -506,6 +573,9 @@ say(`ACROSS ${N} ROUNDS: qualified per round min ${summary.qualifiedPerRound.min
 say(`X-nodes that qualified in ≥1 round ${summary.nodesByRoundsQualified.anyRound}, ≥10 ${summary.nodesByRoundsQualified.ge10}, ≥25 ${summary.nodesByRoundsQualified.ge25}, ≥40 ${summary.nodesByRoundsQualified.ge40}, all ${N} ${summary.nodesByRoundsQualified.all}`);
 say(`owner wallet only: ≥1 ${summary.nodesByRoundsQualifiedOwnerOnly.anyRound}, ≥10 ${summary.nodesByRoundsQualifiedOwnerOnly.ge10}, ≥25 ${summary.nodesByRoundsQualifiedOwnerOnly.ge25}, ≥40 ${summary.nodesByRoundsQualifiedOwnerOnly.ge40}, all ${N} ${summary.nodesByRoundsQualifiedOwnerOnly.all}`);
 say(`WITHOUT other contracts (previous run's method): ≥1 ${summary.nodesByRoundsQualifiedWithoutOtherContracts.anyRound}, ≥10 ${summary.nodesByRoundsQualifiedWithoutOtherContracts.ge10}, ≥25 ${summary.nodesByRoundsQualifiedWithoutOtherContracts.ge25}, ≥40 ${summary.nodesByRoundsQualifiedWithoutOtherContracts.ge40}, all ${N} ${summary.nodesByRoundsQualifiedWithoutOtherContracts.all}`);
+say(`SCENARIO3 ACROSS ${N}: ${JSON.stringify(summary.scenario3.perRound)}`);
+say(`SCENARIO3 full-score nodes: ≥1 ${summary.scenario3.nodesByRoundsFullScore.anyRound}, ≥10 ${summary.scenario3.nodesByRoundsFullScore.ge10}, ≥25 ${summary.scenario3.nodesByRoundsFullScore.ge25}, ≥40 ${summary.scenario3.nodesByRoundsFullScore.ge40}, all ${summary.scenario3.nodesByRoundsFullScore.all}; paid-level check (detach vs donated) ${JSON.stringify(paidCheck)}`);
+say(`SCENARIO3 avg B3TR per node per round: ${JSON.stringify(summary.scenario3.avgPayoutPerNodePerRound)}`);
 say(`histogram (rounds qualified → X-nodes): ${JSON.stringify(summary.nodesByRoundsQualified.histogram)}`);
 say(`SUMMARY-JSON ${JSON.stringify(summary)}`);
 await mkdir('investigate', { recursive: true });
