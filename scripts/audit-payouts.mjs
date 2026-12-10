@@ -76,10 +76,12 @@ const RESOLVE_UTILS = '0xA11413086e163e41901bb81fdc5617c975Fa5a1A';
 const STARGATE_NFT = '0x1856c533ac2d94340aaa8544d35a5c1d4a21dee7';
 const pad = (a) => '0x' + '0'.repeat(24) + a.slice(2).toLowerCase();
 const addrOf = (t) => ('0x' + t.slice(26)).toLowerCase();
+// Tags carry round numbers, session ids, amounts and dates; compare their shape.
+const norm = (t) => t.replace(/[0-9a-f]{8}-[0-9a-f-]{20,}/gi, '#').replace(/0x[0-9a-f]+/gi, '#').replace(/\d+([.,:\/-]\d+)*/g, '#').replace(/\s+/g, ' ').trim();
 const tagOf = (data) => {
   try {
     const [, proof] = decodeAbiParameters([{ type: 'uint256' }, { type: 'string' }], data);
-    try { return String(JSON.parse(proof)?.description ?? '').trim().slice(0, 60) || '(none)'; } catch { return proof ? '(not JSON)' : '(none)'; }
+    try { return norm(String(JSON.parse(proof)?.description ?? '')).slice(0, 60) || '(none)'; } catch { return proof ? '(not JSON)' : '(none)'; }
   } catch { return '(undecodable)'; }
 };
 
@@ -173,7 +175,7 @@ for (const a of summary.apps) {
       const aw = [...appWallets].slice(0, 9).map(pad);
       let moved = 0;
       for (const token of [MAINNET.b3tr, MAINNET.vot3, VTHO]) {
-        const to = await logs(aw.map((t) => ({ address: token, topic0: T_TRANSFER, topic1: pad(w), topic2: t })), 0, best.number, { max: 1000 });
+        const to = token === VTHO ? [] : await logs(aw.map((t) => ({ address: token, topic0: T_TRANSFER, topic1: pad(w), topic2: t })), 0, best.number, { max: 1000 });
         const fr = await logs(aw.map((t) => ({ address: token, topic0: T_TRANSFER, topic1: t, topic2: pad(w) })), 0, best.number, { max: 1000 });
         moved += to.length + fr.length;
         if (to.length) ev.flags.push(`money: sent ${token === VTHO ? 'VTHO' : token === MAINNET.b3tr ? 'B3TR' : 'VOT3'} to an app wallet (${to.length}x)`);
@@ -181,8 +183,26 @@ for (const a of summary.apps) {
       }
       ev.moneyLinks = moved;
     }
-    const strong = ev.flags.some((f) => /^(role|owner|self-paid)/.test(f)) || (ev.flags.some((f) => f.startsWith('tag')) && ev.flags.some((f) => /^(equal|money)/.test(f)));
+    // Automatic only on proof from the contracts themselves; the rest is for a person to review.
+    const strong = ev.flags.some((f) => /^(role|self-paid)/.test(f));
     ev.tier = ev.flags.some((f) => f.startsWith('endorser vault')) ? 'endorser' : strong ? 'team' : ev.flags.length ? 'review' : 'none';
+    if (ev.tier !== 'none') {
+      // Where its B3TR went, all time: to the app's wallets, back into the rewards pool, or elsewhere.
+      const out = await logs([{ address: MAINNET.b3tr, topic0: T_TRANSFER, topic1: pad(w) }], 0, best.number, { max: 5000 });
+      const dests = new Map();
+      let sum = 0n, toApp = 0n, toPool = 0n;
+      for (const l of out) {
+        const v = BigInt(l.data);
+        const d = addrOf(l.topics[2]);
+        sum += v;
+        if (appWallets.has(d)) toApp += v;
+        if (d === MAINNET.x2EarnRewardsPool.toLowerCase()) toPool += v;
+        dests.set(d, (dests.get(d) ?? 0n) + v);
+      }
+      const top = [...dests].sort((x, y) => (y[1] > x[1] ? 1 : -1)).slice(0, 3);
+      const b = (x) => Math.round(Number(x / 10n ** 15n) / 1000);
+      ev.b3trOut = { transfers: out.length, b3tr: b(sum), toAppWallets: b(toApp), backToRewardsPool: b(toPool), recipients: dests.size, top: top.map(([d, v]) => ({ to: d, b3tr: b(v) })) };
+    }
     results.push({ app: a.name.trim(), appId, ...ev });
   }
   const mine = results.filter((r) => r.appId === appId);
@@ -194,7 +214,7 @@ for (const a of summary.apps) {
 }
 say(`SUMMARY ${JSON.stringify(publicRows.filter((r) => r.candidates))}`);
 // Flag text without addresses, for the public log.
-for (const r of results.filter((x) => x.tier !== 'none')) say(`  ${r.app} | ${r.tier} | ${r.sharePct}% | ${r.flags.join(' ; ')}`);
+for (const r of results.filter((x) => x.tier !== 'none')) say(`  ${r.app} | ${r.tier} | ${r.sharePct}% | ${r.flags.join(' ; ')} | B3TR out: ${r.b3trOut ? `${r.b3trOut.b3tr} in ${r.b3trOut.transfers} transfers to ${r.b3trOut.recipients} wallets, ${r.b3trOut.toAppWallets} to app wallets, ${r.b3trOut.backToRewardsPool} back to the pool` : '-'}`);
 await mkdir('investigate', { recursive: true });
 await writeFile('investigate/out.json', JSON.stringify({ at: now, results, publicRows }));
 say('done');
