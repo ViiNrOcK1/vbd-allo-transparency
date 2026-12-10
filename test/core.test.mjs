@@ -588,6 +588,38 @@ describe('rewards to own team and endorsers are not user rewards', () => {
     expect(s.totals.toEndorsers).toBe((60n * E18).toString());
   });
 
+  it('a hand-reviewed payout split replaces the endorser guess for that app', () => {
+    const s = summarize({
+      apps: [{ id: A, name: 'Lotto', active: true, teamWallet: W1, teamAllocationPercentage: 0 }],
+      claims: [{ appId: A, round: 1, total: 1000n * E18, toTeam: 0n, toPool: 1000n * E18, unallocated: 0n, recipient: W1, at: 1 }],
+      deposits: [{ appId: A, amount: 1000n * E18, depositor: XAP, at: 1 }],
+      withdrawals: [],
+      poolBalances: { [A]: 10n * E18 },
+      wallets: {},
+      xAllocationPool: MAINNET.xAllocationPool,
+      endorsersOf: {},
+      rewardsTo: {},
+      payoutSplit: {
+        [A.toLowerCase()]: {
+          users: { wei: 690n * E18, usd: 69 },
+          team: { wei: 240n * E18, usd: 24 },
+          endorsers: { wei: 60n * E18, usd: 6 },
+          endorserWallets: new Set(['0x' + '7'.repeat(40), '0x' + '8'.repeat(40)]),
+          reviewedBy: 'reviewer',
+          date: '2026-12-10',
+        },
+      },
+    });
+    const a = s.apps[0];
+    expect(a.rewardsPool.paidToRealUsers).toBe((690n * E18).toString());
+    expect(a.ratios.paidToUsersPctOfAllocation).toBe(69);
+    expect(a.ratios.toEndorsersPct).toBe(6);
+    expect(a.ratios.takenByTeamPct).toBe(24);
+    expect(a.ratios.paidToUsersPctOfAllocation + a.ratios.toEndorsersPct + a.ratios.takenByTeamPct + a.ratios.stillInPoolPct).toBe(100);
+    expect(a.endorsers.paid).toBe(2);
+    expect(a.reviewedPayouts).toEqual({ by: 'reviewer', date: '2026-12-10' });
+  });
+
   it('does not count an app’s own team or endorsers as its users', async () => {
     const { emptyPayouts, foldPayouts, userStats } = await import('../src/users.mjs');
     const now = 1_800_000_000;

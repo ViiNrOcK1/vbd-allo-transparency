@@ -225,6 +225,7 @@ function detailHtml(a) {
         <dt>…of which topped up by team</dt><dd>${fmt(b3(pool.depositsByTeam))}</dd>
         <dt>Paid to users</dt><dd>${fmt(b3(pool.paidToRealUsers ?? pool.paidToUsers))}</dd>
         ${b3(pool.toEndorsers ?? '0') > 0 ? `<dt>Paid to its endorsers (${a.endorsers?.paid ?? 0} of ${a.endorsers?.wallets ?? 0})</dt><dd>${fmt(b3(pool.toEndorsers))}</dd>` : ''}
+        ${a.reviewedPayouts ? `<dt>Payout split</dt><dd>by each reward's tag and the team's wallets, checked by ${esc(a.reviewedPayouts.by)} (${esc(a.reviewedPayouts.date)})</dd>` : ''}
         ${b3(pool.toOwnTeamAsRewards ?? '0') > 0 ? `<dt>Paid to its own team wallets as “rewards”</dt><dd>${fmt(b3(pool.toOwnTeamAsRewards))}</dd>` : ''}
         <dt>Withdrawn by team</dt><dd>${fmt(b3(pool.withdrawnByTeam))}</dd>
         <dt>Still in pool</dt><dd>${fmt(b3(pool.balanceNow))}</dd>

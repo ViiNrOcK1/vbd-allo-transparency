@@ -35,3 +35,27 @@ export function reviewedPairs(list = REVIEWED_LINKS) {
   }
   return pairs;
 }
+
+// Apps whose reward payouts were checked by a person and found to mix user
+// rewards with team and endorser payments in the same distributeReward call.
+// For these, the tracker reads every RewardDistributed for the app and splits
+// it by the proof's description tag and by the listed team wallets, instead
+// of guessing from who endorsed the app:
+//   tag matches userTag            → users
+//   receiver is a listed team wallet → the app's own team
+//   anything else                  → endorsers (incl. veDelegate vaults and fee)
+export const REVIEWED_APP_PAYOUTS = [
+  {
+    app: 'VeLottery',
+    userTag: 'VeLottery winner',
+    teamWallets: [
+      '0x609d3d3d1078240f16072e4ba20fec935a32e8a8',
+      '0x691c06a927571b8c8b3fef1dccfa0990ab7c01ba',
+      '0xb95d29eeeb72b139627a5d895cce18dae169fd42',
+    ],
+    reviewedBy: 'morbidejs',
+    date: '2026-12-10',
+    evidence:
+      'Reviewer: user rewards are tagged "VeLottery winner"; VeLottery pays its 3 team wallets and its endorsers (with veDelegate\'s 10% fee) in the same multi-clause transactions, e.g. tx 0x87ec25db…bf71 (3 winners + 3 equal untagged payments of 603.29 B3TR). Checked on mainnet 2026-12-10: all-time 1,432,001 B3TR paid; 994,061 tagged winner (69.4%); the 3 team wallets 114,609 each, 343,827 (24.0%), never tagged; the rest untagged to endorsers and veDelegate vaults.',
+  },
+];

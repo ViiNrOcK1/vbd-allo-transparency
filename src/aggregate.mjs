@@ -22,7 +22,7 @@ export function pct(part, whole) {
  * @param {Record<string,{balance:bigint,outflows:{to:string,value:bigint,kind:string}[]}>} input.wallets lower-case wallet → flows
  * @param {string} input.xAllocationPool
  */
-export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, dbaPool = '', grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, extraWallets = [], grantReceivers = [], grantsDated = {} }) {
+export function summarize({ apps, claims, deposits, withdrawals, poolBalances, wallets, xAllocationPool, dbaPool = '', grantsTo = {}, priceAt = () => null, endorsersOf = {}, rewardsTo = {}, payoutSplit = {}, extraWallets = [], grantReceivers = [], grantsDated = {} }) {
   const xap = xAllocationPool.toLowerCase();
   // VeBetterDAO's Dynamic Base Allocation pool also deposits into apps'
   // rewards pools. That is DAO money, not a team topping its pool up
@@ -189,6 +189,15 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       if (own.has(w)) continue;
       const e = rewardsTo[`${appKey}|${w}`];
       if (e && BigInt(e.wei) > ZERO) (toEndorsers += BigInt(e.wei)), (toEndorsersUsd += e.usd), endorsersPaid++;
+    }
+    // A hand-reviewed split (src/reviewed.mjs) replaces the guess above.
+    const split = payoutSplit[appKey];
+    if (split) {
+      toOwnTeam = split.team.wei;
+      toOwnTeamUsd = split.team.usd;
+      toEndorsers = split.endorsers.wei;
+      toEndorsersUsd = split.endorsers.usd;
+      endorsersPaid = split.endorserWallets.size;
     }
     const paidToRealUsers = paidToUsers - toOwnTeam - toEndorsers;
     // A shared wallet's outflows belong to the whole group, so the sold
@@ -380,6 +389,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         toEndorsers,
       }),
       endorsers: { wallets: (endorsersOf[appKey]?.size ?? 0), paid: endorsersPaid },
+      reviewedPayouts: split ? { by: split.reviewedBy, date: split.date } : null,
       teamWallet: {
         receivedFromVeBetterDAO: receivedFromVbd.toString(),
         // Equal to the above unless the wallet is shared; then it covers every app sharing it.

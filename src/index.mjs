@@ -18,7 +18,7 @@ import { BUSY_CAP, busyLimit, earliestFunding, funderConfirmed, funderEvidence, 
 import { flowOf, forwardLinks } from './forwards.mjs';
 import { APP_PAYMENT_WALLETS, CONFIRMED_GRANT_RECEIVERS, CONFIRMED_TEAM_WALLETS, KNOWN_SERVICE_WALLETS, priceLikeCollectors } from './services.mjs';
 import { MIN_B3TR as PASS_MIN, traceLots } from './passthrough.mjs';
-import { REVIEWED_LINKS, reviewedPairs } from './reviewed.mjs';
+import { REVIEWED_APP_PAYOUTS, REVIEWED_LINKS, reviewedPairs } from './reviewed.mjs';
 import { DEPOSIT_RULE_VERSION, depositExchange, EXCHANGE_SOURCE, EXCHANGE_WALLETS, exchangeTotals, forwardTarget } from './exchanges.mjs';
 const SERVICE_HUB_TX = 1000;
 // Second-generation linking (Morb's review, 2026-11-21): a shared funder
@@ -613,6 +613,43 @@ async function main() {
     log(`endorser / team rewards FAILED: ${e?.message ?? e}`);
   }
 
+  // ── Hand-reviewed payout splits (src/reviewed.mjs REVIEWED_APP_PAYOUTS) ──
+  // Every RewardDistributed for the app, split by the proof's description
+  // tag and the listed team wallets. Replaces the endorser-wallet guess for
+  // that app only.
+  const payoutSplit = {}; // appId → { users, team, endorsers: { wei, usd }, endorserWallets, nonUserWallets }
+  for (const rv of REVIEWED_APP_PAYOUTS) {
+    try {
+      const app = apps.find((a) => a.name.trim().toLowerCase() === rv.app.trim().toLowerCase());
+      if (!app) { log(`reviewed payouts: ${rv.app} not found`); continue; }
+      const team = new Set([...rv.teamWallets.map((w) => w.toLowerCase()), app.teamWallet]);
+      const ls = await thor.logs([{ address: MAINNET.x2EarnRewardsPool, topic0: TOPIC.rewardDistributed, topic1: app.id }], 0, best.number);
+      const b = { users: { wei: 0n, usd: 0 }, team: { wei: 0n, usd: 0 }, endorsers: { wei: 0n, usd: 0 } };
+      const endorserWallets = new Set();
+      const tagged = new Set();
+      const untagged = new Set();
+      for (const l of ls) {
+        const [amount, proof] = decodeAbiParameters(parseAbiParameters('uint256, string'), l.data);
+        let tag = '';
+        try { tag = String(JSON.parse(proof)?.description ?? ''); } catch {}
+        const who = ('0x' + String(l.topics[2]).slice(26)).toLowerCase();
+        const k = tag === rv.userTag ? 'users' : team.has(who) ? 'team' : 'endorsers';
+        if (k === 'users') tagged.add(who); else untagged.add(who);
+        if (k === 'endorsers') endorserWallets.add(who);
+        b[k].wei += amount;
+        const p = priceAt(l.meta.blockTimestamp);
+        if (p != null) b[k].usd += (Number(amount / 10n ** 12n) / 1e6) * p;
+      }
+      const nonUserWallets = new Set([...untagged].filter((w) => !tagged.has(w)));
+      payoutSplit[app.id] = { ...b, endorserWallets, nonUserWallets, reviewedBy: rv.reviewedBy, date: rv.date };
+      const tot = b.users.wei + b.team.wei + b.endorsers.wei;
+      const pc = (x) => (tot ? (Number((x * 10000n) / tot) / 100).toFixed(1) : '0');
+      log(`reviewed payouts ${rv.app}: ${ls.length} rewards; users ${pc(b.users.wei)}%, own team ${pc(b.team.wei)}%, endorsers ${pc(b.endorsers.wei)}% (${endorserWallets.size} endorser wallets)`);
+    } catch (e) {
+      log(`reviewed payouts ${rv.app} FAILED (endorser guess used): ${e?.message ?? e}`);
+    }
+  }
+
   // Wallets one person linked together through VeBetter Passport.
   let personOf = null;
   let linksV2 = null;
@@ -1046,6 +1083,7 @@ async function main() {
     const excludeOf = {};
     for (const [id, ws] of appWallets) excludeOf[id.toLowerCase()] = new Set([...ws].map((w) => w.toLowerCase()));
     for (const [id, es] of Object.entries(endorsersOf)) for (const e of es) (excludeOf[id] ??= new Set()).add(e);
+    for (const [id, sp] of Object.entries(payoutSplit)) for (const w of sp.nonUserWallets) (excludeOf[id] ??= new Set()).add(w);
     await saveCache('excludeof', Object.fromEntries(Object.entries(excludeOf).map(([k, v]) => [k, [...v]])));
     users = userStats(payoutCache, best.timestamp, excludeOf, personOf);
     users.sweeps = sweepInfo;
@@ -1249,6 +1287,7 @@ async function main() {
     apps,
     endorsersOf,
     rewardsTo,
+    payoutSplit,
     grantsTo,
     claims,
     deposits,
