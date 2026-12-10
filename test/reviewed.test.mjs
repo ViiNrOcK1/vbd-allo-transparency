@@ -18,3 +18,13 @@ describe('hand-reviewed links', () => {
     ]);
   });
 });
+
+import { REVIEWED_APP_PAYOUTS, reviewedTeamWallets } from '../src/reviewed.mjs';
+describe('reviewed payout rules', () => {
+  it('turn their team wallets into confirmed team wallets for the named app', () => {
+    const ws = reviewedTeamWallets([{ id: '0xabc', name: ' VeLottery ' }]);
+    expect(ws.length).toBe(REVIEWED_APP_PAYOUTS[0].teamWallets.length);
+    expect(ws.every((w) => w.appId === '0xabc' && /^0x[0-9a-f]{40}$/.test(w.wallet))).toBe(true);
+    expect(reviewedTeamWallets([{ id: '0xabc', name: 'Other' }])).toEqual([]);
+  });
+});

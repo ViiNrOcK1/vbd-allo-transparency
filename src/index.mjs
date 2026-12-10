@@ -18,7 +18,7 @@ import { BUSY_CAP, busyLimit, earliestFunding, funderConfirmed, funderEvidence, 
 import { flowOf, forwardLinks } from './forwards.mjs';
 import { APP_PAYMENT_WALLETS, CONFIRMED_GRANT_RECEIVERS, CONFIRMED_TEAM_WALLETS, KNOWN_SERVICE_WALLETS, priceLikeCollectors } from './services.mjs';
 import { MIN_B3TR as PASS_MIN, traceLots } from './passthrough.mjs';
-import { REVIEWED_APP_PAYOUTS, REVIEWED_LINKS, reviewedPairs } from './reviewed.mjs';
+import { REVIEWED_APP_PAYOUTS, REVIEWED_LINKS, reviewedPairs, reviewedTeamWallets } from './reviewed.mjs';
 import { DEPOSIT_RULE_VERSION, depositExchange, EXCHANGE_SOURCE, EXCHANGE_WALLETS, exchangeTotals, forwardTarget } from './exchanges.mjs';
 const SERVICE_HUB_TX = 1000;
 // Second-generation linking (Morb's review, 2026-11-21): a shared funder
@@ -73,6 +73,8 @@ async function main() {
     };
   });
   log(`${apps.length} apps`);
+  // Team wallets confirmed by name (services.mjs) plus those of hand-reviewed payout rules (reviewed.mjs).
+  const TEAM_WALLETS = [...CONFIRMED_TEAM_WALLETS, ...reviewedTeamWallets(apps)];
 
   // ── allocation claims ──
   const claimLogs = await thor.logs([{ address: MAINNET.xAllocationPool, topic0: TOPIC.claimed }], 0, best.number);
@@ -122,7 +124,7 @@ async function main() {
   for (const c of claims) appWallets.get(c.appId)?.add(c.recipient);
   for (const w of withdrawals) appWallets.get(w.appId)?.add(w.teamWallet);
   // Extra wallets a team uses, confirmed by name (services.mjs).
-  for (const c of CONFIRMED_TEAM_WALLETS) {
+  for (const c of TEAM_WALLETS) {
     const ws = appWallets.get(c.appId.toLowerCase()) ?? appWallets.get(c.appId);
     if (!ws) continue;
     ws.add(c.wallet.toLowerCase());
@@ -294,7 +296,7 @@ async function main() {
     }
     log(`${label}: ${found} sales from other wallets found, ${passCount} pass-through wallets, deepest hop ${deepest}, ${Number(moved / 10n ** 18n)} B3TR moved on a hop, ${Number(usedOther / 10n ** 18n)} B3TR left the trail another way (VOT3, contracts, small sends), ${appsTraced} apps traced, ${lotCache.size} wallets checked so far${capped ? `, ${capped} deeper wallets not followed (budget)` : ''}${lotFailed ? `, ${lotFailed} lookups FAILED` : ''}`);
   }
-  for (const c of CONFIRMED_TEAM_WALLETS) {
+  for (const c of TEAM_WALLETS) {
     const f = wallets[c.wallet.toLowerCase()];
     if (!f) continue;
     const by = {};
@@ -1297,7 +1299,7 @@ async function main() {
     xAllocationPool: MAINNET.xAllocationPool,
     dbaPool: MAINNET.dbaPool,
     priceAt,
-    extraWallets: CONFIRMED_TEAM_WALLETS,
+    extraWallets: TEAM_WALLETS,
     grantReceivers: CONFIRMED_GRANT_RECEIVERS,
     grantsDated,
   });

@@ -59,3 +59,14 @@ export const REVIEWED_APP_PAYOUTS = [
       'Reviewer: user rewards are tagged "VeLottery winner"; VeLottery pays its 3 team wallets and its endorsers (with veDelegate\'s 10% fee) in the same multi-clause transactions, e.g. tx 0x87ec25db…bf71 (3 winners + 3 equal untagged payments of 603.29 B3TR). Checked on mainnet 2026-12-10: all-time 1,432,001 B3TR paid; 994,061 tagged winner (69.4%); the 3 team wallets 114,609 each, 343,827 (24.0%), never tagged; the rest untagged to endorsers and veDelegate vaults.',
   },
 ];
+
+/** The reviewed payout rules' team wallets, in the services.mjs CONFIRMED_TEAM_WALLETS shape, so they are shown with the app's wallets and their flows are tracked. */
+export function reviewedTeamWallets(apps, list = REVIEWED_APP_PAYOUTS) {
+  const out = [];
+  for (const rv of list) {
+    const app = apps.find((a) => String(a.name).trim().toLowerCase() === rv.app.trim().toLowerCase());
+    if (!app) continue;
+    for (const w of rv.teamWallets) out.push({ wallet: w.toLowerCase(), appId: app.id, label: 'Paid from the rewards pool (untagged)', evidence: rv.evidence, confirmedBy: `${rv.reviewedBy}, ${rv.date}` });
+  }
+  return out;
+}
