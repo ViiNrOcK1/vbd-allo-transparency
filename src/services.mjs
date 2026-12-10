@@ -42,6 +42,23 @@ export const CONFIRMED_TEAM_WALLETS = [
     evidence: 'funded only by the Treasury above; swaps it',
     confirmedBy: 'morbidejs, 2026-11-25',
   },
+  // Found by the all-apps payout audit (scripts/audit-payouts.mjs), 2026-12-10:
+  // wallets the X2EarnApps contract itself names as the app's admin, reward
+  // distributor or creator, that the app also paid as "rewards".
+  {
+    wallet: '0x1d2d4aeababe02ce568b85ec1f2ea3b751c36788',
+    appId: '0xd66717ae318034b4b6a424acbec8d0cb98fc01e75a10500add71db045f28adbf',
+    label: 'Admin and reward distributor',
+    evidence: 'X2EarnApps lists it as Juicy Finance\'s admin, reward distributor and creator; it distributed rewards to itself (tag "Juicy Finance Rewards Distributor"), 51% of the app\'s rewards over the 90 days to 2026-12-10, then sent B3TR on in 3,466 transfers to 134 wallets',
+    confirmedBy: 'X2EarnApps contract roles, checked 2026-12-10',
+  },
+  {
+    wallet: '0xc991fdfebf0361d35e7ae3f79044813e59a83c7d',
+    appId: '0x110e85f34223f807973a8d6d3d7fd9342cc18b1992a949f9a777102e5f68ff63',
+    label: 'Admin and reward distributor',
+    evidence: 'X2EarnApps lists it as #BEASTMODE\'s admin, reward distributor, moderator and creator; it was paid 11% of the app\'s rewards over the 90 days to 2026-12-10 as game rewards',
+    confirmedBy: 'X2EarnApps contract roles, checked 2026-12-10',
+  },
 ];
 
 /**
