@@ -52,6 +52,9 @@ export const ABI = parseAbi([
   // X2EarnApps
   'function apps() view returns ((bytes32 id, address teamWalletAddress, string name, string metadataURI, uint256 createdAtTimestamp, bool appAvailableForAllocationVoting)[])',
   'function teamAllocationPercentage(bytes32 appId) view returns (uint256)',
+  'function appAdmin(bytes32 appId) view returns (address)',
+  'function rewardDistributors(bytes32 appId) view returns (address[])',
+  'function appCreators(bytes32 appId) view returns (address[])',
   // XAllocationPool
   'event AllocationRewardsClaimed(bytes32 indexed appId, uint256 roundId, uint256 totalAmount, address indexed recipient, address caller, uint256 unallocatedAmount, uint256 teamAllocationAmount, uint256 rewardsAllocationAmount)',
   // X2EarnRewardsPool

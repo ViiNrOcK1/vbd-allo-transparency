@@ -73,8 +73,32 @@ async function main() {
     };
   });
   log(`${apps.length} apps`);
-  // Team wallets confirmed by name (services.mjs) plus those of hand-reviewed payout rules (reviewed.mjs).
-  const TEAM_WALLETS = [...CONFIRMED_TEAM_WALLETS, ...reviewedTeamWallets(apps)];
+  // Wallets the X2EarnApps contract itself names as each app's admin, reward
+  // distributor or creator are that app's team wallets (Vinny, 2026-12-10:
+  // "any and all team wallets should be shown", B3TR BEACH included). A role
+  // wallet that several apps share is a service, not a team, and is skipped.
+  const roleRows = await mapLimit(apps, 8, async (a) => {
+    const rows = [];
+    const add = (w, role) => { if (w && !/^0x0{40}$/i.test(w)) rows.push({ wallet: String(w).toLowerCase(), appId: a.id, role }); };
+    add(await read(MAINNET.x2EarnApps, 'appAdmin', [a.id]).catch(() => null), 'admin');
+    for (const w of (await read(MAINNET.x2EarnApps, 'rewardDistributors', [a.id]).catch(() => null)) ?? []) add(w, 'reward distributor');
+    for (const w of (await read(MAINNET.x2EarnApps, 'appCreators', [a.id]).catch(() => null)) ?? []) add(w, 'creator');
+    return rows;
+  });
+  const roleApps = new Map();
+  for (const r of roleRows.flat()) (roleApps.get(r.wallet) ?? roleApps.set(r.wallet, new Set()).get(r.wallet)).add(r.appId);
+  const ROLE_WALLETS = [];
+  for (const [wallet, ids] of roleApps) {
+    if (ids.size > 1) continue;
+    const appId = [...ids][0];
+    const roles = [...new Set(roleRows.flat().filter((r) => r.wallet === wallet).map((r) => r.role))];
+    ROLE_WALLETS.push({ wallet, appId, label: `App ${roles.join(', ')}`, evidence: `X2EarnApps lists it as the app's ${roles.join(', ')}`, confirmedBy: 'X2EarnApps contract roles' });
+  }
+  log(`app role wallets: ${ROLE_WALLETS.length} counted as team wallets (${[...roleApps.values()].filter((s) => s.size > 1).length} shared by several apps, skipped)`);
+  // Team wallets confirmed by name (services.mjs), hand-reviewed payout rules (reviewed.mjs) and contract roles.
+  const named = [...CONFIRMED_TEAM_WALLETS, ...reviewedTeamWallets(apps)];
+  const already = new Set([...named.map((x) => `${x.appId.toLowerCase()}|${x.wallet.toLowerCase()}`), ...apps.map((a) => `${a.id}|${a.teamWallet}`)]);
+  const TEAM_WALLETS = [...named, ...ROLE_WALLETS.filter((x) => !already.has(`${x.appId.toLowerCase()}|${x.wallet}`))];
 
   // ── allocation claims ──
   const claimLogs = await thor.logs([{ address: MAINNET.xAllocationPool, topic0: TOPIC.claimed }], 0, best.number);
