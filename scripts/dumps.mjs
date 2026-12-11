@@ -90,7 +90,19 @@ for (const l of logs) {
   const h = new Date(l.meta.blockTimestamp * 1000).toISOString().slice(0, 13);
   hourly.set(h, (hourly.get(h) ?? 0n) + v);
 }
-const top = [...sellers].sort((a, b) => (b[1].b3tr > a[1].b3tr ? 1 : -1)).slice(0, 25);
+// Every app team wallet that sold in the window, not just the top 25.
+const byApp = new Map();
+for (const [w, s] of sellers) {
+  const app = w === TREASURY ? 'DAO treasury' : teamOf.get(w);
+  if (!app) continue;
+  const g = byApp.get(app) ?? { b3tr: 0n, swaps: 0, wallets: new Set(), first: s.first, last: s.last };
+  g.b3tr += s.b3tr; g.swaps += s.n; g.wallets.add(w); g.first = Math.min(g.first, s.first); g.last = Math.max(g.last, s.last);
+  byApp.set(app, g);
+}
+const appSales = [...byApp].sort((a, b) => (b[1].b3tr > a[1].b3tr ? 1 : -1)).map(([app, g]) => ({ app, b3tr: Math.round(b3(g.b3tr)), swaps: g.swaps, wallets: [...g.wallets], first: g.first, last: g.last }));
+say(`app team wallets that sold: ${appSales.length}`);
+for (const x of appSales) say(`  APP ${x.app}: ${x.b3tr.toLocaleString('en-US')} B3TR in ${x.swaps} swaps from ${x.wallets.length} wallet(s), ${new Date(x.first * 1000).toISOString().slice(5, 16)}→${new Date(x.last * 1000).toISOString().slice(5, 16)} UTC`);
+const top = [...sellers].sort((a, b) => (b[1].b3tr > a[1].b3tr ? 1 : -1)).slice(0, 40);
 const names = (await call(RESOLVE_UTILS, 'getNames', [top.map(([a]) => a)])) ?? [];
 const label = (a, i) => (a === TREASURY ? 'DAO treasury' : teamOf.has(a) ? `team wallet: ${teamOf.get(a)}` : names[i] ? `.vet ${String(names[i]).replace(/^[^.]*\./, '*.')}` : 'unnamed');
 say(`sold into pools: ${Math.round(b3(sold)).toLocaleString('en-US')} B3TR by ${sellers.size} wallets`);
@@ -135,5 +147,5 @@ for (const [w, s] of top.slice(0, 6)) {
   say(`trace seller #${traces.length}: VET held ${traces.at(-1).vet.toLocaleString('en-US')}; known VeBetterDAO sources within 2 hops: ${[...new Set(known)].join(', ') || 'none'}; unknown wallets in its top sources: ${hop1.filter((x) => !x.known).length}`);
 }
 await mkdir('investigate', { recursive: true });
-await writeFile('investigate/out.json', JSON.stringify({ hours: HOURS, pools: [...pools], traces, top: top.map(([a, s], i) => ({ wallet: a, name: names[i] || null, label: label(a, i), b3tr: Math.round(b3(s.b3tr)), swaps: s.n, first: s.first, last: s.last })) }));
+await writeFile('investigate/out.json', JSON.stringify({ hours: HOURS, pools: [...pools], traces, appSales, top: top.map(([a, s], i) => ({ wallet: a, name: names[i] || null, label: label(a, i), b3tr: Math.round(b3(s.b3tr)), swaps: s.n, first: s.first, last: s.last })) }));
 say('done');
