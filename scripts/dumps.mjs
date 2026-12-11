@@ -98,6 +98,42 @@ say(`by hour (UTC): ${JSON.stringify([...hourly].map(([h, v]) => [h.slice(5) + '
 const topShare = top.slice(0, 10).reduce((t, [, s]) => t + s.b3tr, 0n);
 say(`top 10 sellers: ${Math.round(Number((topShare * 1000n) / (sold || 1n)) / 10)}% of the volume`);
 top.forEach(([a, s], i) => say(`  #${i + 1} ${Math.round(b3(s.b3tr)).toLocaleString('en-US')} B3TR in ${s.n} swaps, ${new Date(s.first * 1000).toISOString().slice(5, 16)}→${new Date(s.last * 1000).toISOString().slice(11, 16)} | ${label(a, i)}`));
+// Where the biggest sellers' B3TR came from: two hops back over B3TR and VOT3
+// transfers, all time. Known VeBetterDAO contracts are labelled by name, so a
+// link to the treasury, the B3TR multisig, the timelock or emissions shows.
+const KNOWN = new Map(Object.entries(MAINNET).map(([k, v]) => [v.toLowerCase(), k]));
+KNOWN.set('0x0000000000000000000000000000000000000000', 'mint (B3TR converted to VOT3)');
+const pad = (a) => '0x' + '0'.repeat(24) + a.slice(2);
+async function sources(w) {
+  const by = new Map();
+  for (const token of [MAINNET.b3tr, MAINNET.vot3]) {
+    for (let offset = 0; offset < 5000; offset += 1000) {
+      const page = await req('/logs/event', { range: { unit: 'block', from: 0, to: best.number }, options: { offset, limit: 1000 }, criteriaSet: [{ address: token, topic0: T_TRANSFER, topic2: pad(w) }], order: 'asc' });
+      for (const l of page) {
+        const f = addrOf(l.topics[1]);
+        const k = `${token === MAINNET.b3tr ? 'B3TR' : 'VOT3'}|${f}`;
+        const g = by.get(k) ?? { amt: 0n, n: 0, first: l.meta.blockTimestamp, last: 0 };
+        g.amt += BigInt(l.data); g.n++; g.last = l.meta.blockTimestamp;
+        by.set(k, g);
+      }
+      if (page.length < 1000) break;
+    }
+  }
+  return [...by].sort((x, y) => (y[1].amt > x[1].amt ? 1 : -1)).slice(0, 6).map(([k, g]) => { const [tok, f] = k.split('|'); return { token: tok, from: f, known: KNOWN.get(f) ?? null, b3tr: Math.round(b3(g.amt)), transfers: g.n, first: new Date(g.first * 1000).toISOString().slice(0, 10), last: new Date(g.last * 1000).toISOString().slice(0, 10) }; });
+}
+const traces = [];
+for (const [w, s] of top.slice(0, 6)) {
+  const acc = await req(`/accounts/${w}`);
+  const hop1 = await sources(w);
+  const hop2 = [];
+  for (const h of hop1.filter((x) => !x.known && x.from !== w).slice(0, 2)) {
+    const a2 = await req(`/accounts/${h.from}`);
+    hop2.push({ via: h.from, hasCode: a2.hasCode, vet: Math.round(Number(BigInt(a2.balance) / 10n ** 18n)), sources: await sources(h.from) });
+  }
+  traces.push({ wallet: w, sold: Math.round(b3(s.b3tr)), hasCode: acc.hasCode, vet: Math.round(Number(BigInt(acc.balance) / 10n ** 18n)), hop1, hop2 });
+  const known = [...hop1, ...hop2.flatMap((h) => h.sources)].filter((x) => x.known).map((x) => x.known);
+  say(`trace seller #${traces.length}: VET held ${traces.at(-1).vet.toLocaleString('en-US')}; known VeBetterDAO sources within 2 hops: ${[...new Set(known)].join(', ') || 'none'}; unknown wallets in its top sources: ${hop1.filter((x) => !x.known).length}`);
+}
 await mkdir('investigate', { recursive: true });
-await writeFile('investigate/out.json', JSON.stringify({ hours: HOURS, pools: [...pools], top: top.map(([a, s], i) => ({ wallet: a, name: names[i] || null, label: label(a, i), b3tr: Math.round(b3(s.b3tr)), swaps: s.n, first: s.first, last: s.last })) }));
+await writeFile('investigate/out.json', JSON.stringify({ hours: HOURS, pools: [...pools], traces, top: top.map(([a, s], i) => ({ wallet: a, name: names[i] || null, label: label(a, i), b3tr: Math.round(b3(s.b3tr)), swaps: s.n, first: s.first, last: s.last })) }));
 say('done');
