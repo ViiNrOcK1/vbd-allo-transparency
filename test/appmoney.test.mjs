@@ -58,4 +58,17 @@ describe('app income is kept apart', () => {
     expect(r.share.sold).toBeCloseTo(0.25);
     expect(r.share.soldRev).toBeCloseTo(0.75);
   });
+  it('B3TR from a vault token or a contract several apps use is the wallet’s own, not income', () => {
+    const veB3tr = '0x420dfe6b7bc605ce61e9839c8c0e745870a6cde0';
+    const shared = '0xddd';
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'other_contract', 300, veB3tr), i(2, 'other_contract', 200, shared)], outflows: [o(3, 'sold', 500)] } }, {}, new Set([shared]));
+    expect(r.soldRev).toBeCloseTo(0);
+    expect(r.soldApp).toBeCloseTo(0);
+  });
+
+  it('never more app money sold or sent away than came in minus what went back', () => {
+    // 100 in, 100 back to the pool, then 100 more from the pool sold: only 100 net.
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'pool_withdrawal', 100), i(3, 'pool_withdrawal', 100), i(4, 'other_wallet', 500)], outflows: [o(2, 'other_wallet', 100, X), o(5, 'rewards_pool', 100), o(6, 'sold', 600)] } });
+    expect(r.soldApp + r.otherApp).toBeLessThanOrEqual(100 + 1e-6);
+  });
 });

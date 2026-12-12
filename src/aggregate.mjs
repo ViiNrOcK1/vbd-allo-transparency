@@ -91,6 +91,22 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     }
   }
 
+  // Contracts that paid B3TR to the team wallets of two or more apps are
+  // shared infrastructure (vaults, staking tokens, aggregators used by many
+  // teams), not one app's income. Their B3TR counts as the wallet's own.
+  const appsPaidBy = new Map();
+  for (const app of apps) {
+    for (const w of walletsOf.get(app.id) ?? []) {
+      for (const f of wallets[w]?.inflows ?? []) {
+        if (f.kind !== 'other_contract') continue;
+        const from = f.from?.toLowerCase();
+        if (!from) continue;
+        (appsPaidBy.get(from) ?? appsPaidBy.set(from, new Set()).get(from)).add(app.id);
+      }
+    }
+  }
+  const sharedContracts = new Set([...appsPaidBy].filter(([, s]) => s.size >= 2).map(([c]) => c));
+
   // "Current" = the newest round that's been (nearly) fully claimed. Right
   // after a round ends, apps claim one by one; showing a half-claimed round as
   // "current" would make allocations look like they collapsed.
@@ -170,7 +186,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       }
     }
     // App money vs the wallets' own B3TR, replayed in time order (appmoney.mjs).
-    const flowMix = appMoneyFlow(myWallets, wallets, grantsTo);
+    const flowMix = appMoneyFlow(myWallets, wallets, grantsTo, sharedContracts);
     const E12 = 10n ** 12n;
     const wei = (n) => (BigInt(Math.round(n * 1e6)) * E12).toString();
     const resoldOwn = BigInt(wei(flowMix.resold));
