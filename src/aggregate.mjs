@@ -91,21 +91,32 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     }
   }
 
-  // Contracts that paid B3TR to the team wallets of two or more apps are
-  // shared infrastructure (vaults, staking tokens, aggregators used by many
-  // teams), not one app's income. Their B3TR counts as the wallet's own.
-  const appsPaidBy = new Map();
+  // A contract that paid B3TR to several apps' team wallets is shared
+  // infrastructure (vault/staking tokens, farms, games other teams play), not
+  // one app's income. It stays income only for the app that got at least 75%
+  // of what it paid to team wallets (VeLottery's ticket contract: the prizes
+  // other teams won don't make VeLottery's own cut "not income").
+  const paidBy = new Map(); // contract → Map(appId → B3TR)
   for (const app of apps) {
     for (const w of walletsOf.get(app.id) ?? []) {
       for (const f of wallets[w]?.inflows ?? []) {
         if (f.kind !== 'other_contract') continue;
         const from = f.from?.toLowerCase();
         if (!from) continue;
-        (appsPaidBy.get(from) ?? appsPaidBy.set(from, new Set()).get(from)).add(app.id);
+        const m = paidBy.get(from) ?? paidBy.set(from, new Map()).get(from);
+        m.set(app.id, (m.get(app.id) ?? 0) + Number(f.value / 10n ** 12n) / 1e6);
       }
     }
   }
-  const sharedContracts = new Set([...appsPaidBy].filter(([, s]) => s.size >= 2).map(([c]) => c));
+  const notIncomeFor = (appId) => {
+    const out = new Set();
+    for (const [c, m] of paidBy) {
+      if (m.size < 2) continue;
+      const total = [...m.values()].reduce((a, b) => a + b, 0);
+      if (!(total > 0 && (m.get(appId) ?? 0) / total >= 0.75)) out.add(c);
+    }
+    return out;
+  };
 
   // "Current" = the newest round that's been (nearly) fully claimed. Right
   // after a round ends, apps claim one by one; showing a half-claimed round as
@@ -186,7 +197,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       }
     }
     // App money vs the wallets' own B3TR, replayed in time order (appmoney.mjs).
-    const flowMix = appMoneyFlow(myWallets, wallets, grantsTo, sharedContracts);
+    const flowMix = appMoneyFlow(myWallets, wallets, grantsTo, notIncomeFor(app.id));
     const E12 = 10n ** 12n;
     const wei = (n) => (BigInt(Math.round(n * 1e6)) * E12).toString();
     const resoldOwn = BigInt(wei(flowMix.resold));
