@@ -289,3 +289,6 @@ dl.kv dt.grant, dl.kv dd.grant { color: var(--grant); font-weight: 700; }
 /* Resold B3TR a team wallet bought itself (own trading) */
 .sw.s5, .split-bar i.s5 { background: #8a8f98; opacity: .55; }
 .users-row .v .sub { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+
+/* App income (paid in by contracts), shown apart from team money */
+.sw.s6, .split-bar i.s6 { background: #1fb5a8; opacity: .75; }

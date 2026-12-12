@@ -111,15 +111,16 @@ function renderTotals(d) {
       return ['Taken by teams (net)', fmt(net) + ' B3TR', `${base ? ((net / base) * 100).toFixed(1) : '—'}% ${ofBase} · ≈${usdTxt(Number(t.takenNetUsd ?? 0))} at the time · withdrew ${fmt(b3(t.withdrawnByTeams))}, put back ${fmt(b3(t.depositsByTeams ?? '0'))}`];
     })(),
     (() => {
-      // Counted as app money only (team wallets' own trading and anything
-      // beyond what the app paid them left out; charts.js sellerRows).
+      // Team money = VeBetterDAO money only (charts.js sellerRows; src/appmoney.mjs).
       const rows = sellerRows(d.apps);
-      const b = rows.reduce((x, r) => x + (r.soldCountedB3tr ?? 0), 0);
-      const u = rows.reduce((x, r) => x + (r.soldCountedUsd ?? 0), 0);
-      const own = rows.reduce((x, r) => x + (r.own ?? 0), 0);
-      return ['Sold by teams (proven)', fmt(b) + ' B3TR', `≈${usdTxt(Math.round(u))} when sold · app money swapped for VET or other tokens in B3TR pools · not the same as cashed out · team wallets' own trading (≈${usdTxt(Math.round(own))}) not counted`];
+      const sumOf = (k) => rows.reduce((x, r) => x + (r[k] ?? 0), 0);
+      return ['Sold by teams (proven)', fmt(sumOf('soldCountedB3tr')) + ' B3TR', `≈${usdTxt(Math.round(sumOf('appSold')))} when sold · VeBetterDAO money swapped for VET or other tokens · not the same as cashed out · not counted: app income (≈${usdTxt(Math.round(sumOf('rev')))}) and the wallets' own B3TR (≈${usdTxt(Math.round(sumOf('own')))})`];
     })(),
-    ['Moved to other wallets', usdTxt(Number(t.toOtherWalletsUsd ?? 0)), 'value when moved · exchanges, payroll or other wallets · the chain can’t show what happened next'],
+    (() => {
+      const rows = sellerRows(d.apps);
+      const app = rows.reduce((x, r) => x + (r.appOther ?? 0), 0);
+      return ['Moved to other wallets', usdTxt(Math.round(app)), 'VeBetterDAO money team wallets sent to other wallets, value when moved · exchanges, payroll or other wallets · the chain can’t show what happened next'];
+    })(),
   ];
   $('#totals').innerHTML = cards
     .map(([k, v, s]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`)
@@ -310,7 +311,7 @@ function render() {
         <td data-label="All-time allocated">${fmt(allocated)}</td>
         <td data-label="Paid to users" title="Paid to users + paid to its endorsers + taken by team + still in the pool = 100% of what VeBetterDAO gave it (allocation + any DBA top-ups)">${pctTxt(paidPct < 0 ? null : paidPct)}<span class="pctbar"><i style="width:${Math.max(0, Math.min(100, paidPct))}%"></i></span>${a.ratios.toEndorsersPct ? `<span class="sub">+ ${a.ratios.toEndorsersPct}% to its endorsers</span>` : ''}${a.ratios.stillInPoolPct ? `<span class="sub">${a.ratios.stillInPoolPct}% still in pool</span>` : ''}</td>
         <td data-label="Taken by team">${takenCell(a)}</td>
-        <td data-label="Sold by team" class="${soldPct >= 50 && !sr?.own ? 'sold-hi' : ''}">${fmt(sold)}<span class="sub">${sr && sr.own >= 0.5 ? `≈${usdTxt(Math.round(sr.soldCountedUsd))} of app money · swapped ${fmt(b3(a.teamWallet.sent.sold))} in all; the rest was the wallets' own B3TR (bought itself, or beyond what the app paid them)` : `${soldPct === null ? '—' : `${soldPct}% of all received${a.sharedWalletWith.length ? ' (shared)' : ''}`}${a.valueUsd?.sold ? ` · ${usdTxt(a.valueUsd.sold)}` : ''}`}${sr && sr.other >= 0.5 ? `<br>+ ${usdTxt(Math.round(sr.other))} to other wallets` : ''}</span></td>
+        <td data-label="Sold by team" class="${soldPct >= 50 && !(sr && (sr.own >= 0.5 || sr.rev >= 0.5)) ? 'sold-hi' : ''}">${fmt(sold)}<span class="sub">${sr ? `≈${usdTxt(Math.round(sr.appSold))} of VeBetterDAO money` : `${soldPct === null ? '—' : `${soldPct}% of all received`}${a.valueUsd?.sold ? ` · ${usdTxt(a.valueUsd.sold)}` : ''}`}${a.sharedWalletWith.length ? ' (shared wallet)' : ''}${sr && sr.appOther >= 0.5 ? `<br>+ ${usdTxt(Math.round(sr.appOther))} to other wallets` : ''}${sr && sr.rev >= 0.5 ? `<br>not counted: ${usdTxt(Math.round(sr.rev))} app income` : ''}${sr && sr.own >= 0.5 ? `<br>not counted: ${usdTxt(Math.round(sr.own))} the wallets' own B3TR (${fmt(b3(a.teamWallet.sent.sold))} swapped in all)` : ''}</span></td>
         <td data-label="Team wallet now">${fmt(held)}</td>
       </tr>`;
       return open === a.id ? `${main}<tr class="detail"><td colspan="7">${detailHtml(a)}</td></tr>` : main;

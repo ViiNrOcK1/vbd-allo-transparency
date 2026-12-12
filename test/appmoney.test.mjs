@@ -49,3 +49,13 @@ describe('app money vs the wallets’ own B3TR', () => {
     expect(r.soldApp).toBeCloseTo(500);
   });
 });
+
+describe('app income is kept apart', () => {
+  it('B3TR paid in by a contract (tickets, subscriptions) is income, not app money or own', () => {
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'pool_withdrawal', 100), i(2, 'other_contract', 300, X)], outflows: [o(3, 'sold', 400)] } });
+    expect(r.soldApp).toBeCloseTo(100);
+    expect(r.soldRev).toBeCloseTo(300);
+    expect(r.share.sold).toBeCloseTo(0.25);
+    expect(r.share.soldRev).toBeCloseTo(0.75);
+  });
+});
