@@ -267,3 +267,21 @@ dl.kv dt.grant, dl.kv dd.grant { color: var(--grant); font-weight: 700; }
   .users-row.sel { grid-template-columns: minmax(60px, 24%) 1fr 48px 46px 46px; gap: 4px; font-size: 11px; }
 }
 .grantbox.wide { margin: 0 0 12px; }
+
+/* B3TR market page */
+.mkt-win button { font: inherit; padding: 0.3rem 0.7rem; border: 1px solid var(--line, #ccc); background: transparent; border-radius: 999px; cursor: pointer; color: inherit; }
+.mkt-win button.on { background: var(--accent, #0c84c4); border-color: var(--accent, #0c84c4); color: #fff; }
+#viz-market .cards { margin: 0.5rem 0 1rem; }
+#viz-market h4 { margin: 1.2rem 0 0.4rem; }
+#viz-market h5 { margin: 0.8rem 0 0.3rem; }
+/* Chart tables stay real tables on phones (scroll sideways inside their box)
+   instead of the app-table card layout above. */
+@media (max-width: 680px) {
+  table.nw { display: table; width: 100%; min-width: 0; font-size: 0.8rem; }
+  table.nw thead { display: table-header-group; }
+  table.nw tbody { display: table-row-group; }
+  table.nw tr { display: table-row; }
+  table.nw th, table.nw td { display: table-cell; width: auto; padding: 0.3rem 0.35rem; white-space: nowrap; }
+  #viz-market .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #viz-market .card .v { font-size: 1.15rem; }
+}

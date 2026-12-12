@@ -27,6 +27,7 @@ const SERVICE_HUB_TX = 1000;
 // 6 funder groups); LINKS_V2_PUBLIC=0 shows the old rules for comparison.
 const LINKS_V2_PUBLIC = process.env.LINKS_V2_PUBLIC !== '0';
 import { candidateDestinations, emptySweeps, foldSweeps, KEEP_DAYS as SWEEP_KEEP_DAYS, sweepLinks } from './sweeps.mjs';
+import { emptyMarket, foldMarket, KNOWN_B3TR_POOLS, LIQUIDITY_TOPICS, MARKET_START, marketSummary, trimMarket } from './market.mjs';
 import { coingeckoDaily, dailyB3trVet, dayOf, fetchVetUsd, foldSyncs, makePriceAt, seriesLookup } from './prices.mjs';
 
 const args = Object.fromEntries(
@@ -1376,6 +1377,42 @@ async function main() {
   }
   log(`grant trails: ${grantTrails} grant wallets followed past the team wallet`);
 
+  // ── B3TR market record (market.mjs): every DEX buy / sell since Dec 7 2026 ──
+  let market = null;
+  try {
+    let mstate = await loadCache('market');
+    if (!mstate.version) mstate = emptyMarket();
+    const mPools = new Set([...b3trPools, ...KNOWN_B3TR_POOLS].map((p) => p.toLowerCase()));
+    const mFrom = mstate.lastBlock != null ? mstate.lastBlock + 1 : Math.max(0, best.number - Math.ceil((best.timestamp - MARKET_START) / 10) - 3000);
+    const pl = [...mPools];
+    const crit = pl.flatMap((p) => [
+      { address: MAINNET.b3tr, topic0: TOPIC.transfer, topic1: pad(p, { size: 32 }) },
+      { address: MAINNET.b3tr, topic0: TOPIC.transfer, topic2: pad(p, { size: 32 }) },
+    ]);
+    const mLogs = [];
+    for (let i = 0; i < crit.length; i += 10) mLogs.push(...(await thor.logs(crit.slice(i, i + 10), mFrom, best.number)));
+    const seen = new Set();
+    const uniq = mLogs.filter((l) => { const k = `${l.meta.txID}|${l.meta.clauseIndex ?? ''}|${l.meta.logIndex ?? ''}|${l.topics[1]}|${l.topics[2]}|${l.data}`; if (seen.has(k)) return false; seen.add(k); return true; });
+    const lcrit = pl.flatMap((p) => LIQUIDITY_TOPICS.map((t) => ({ address: p, topic0: t })));
+    const liquidityTxs = new Set();
+    for (let i = 0; i < lcrit.length; i += 10) for (const l of await thor.logs(lcrit.slice(i, i + 10), mFrom, best.number)) liquidityTxs.add(l.meta.txID);
+    const trades = foldMarket(mstate, uniq, { pools: mPools, liquidityTxs });
+    mstate.lastBlock = best.number;
+    trimMarket(mstate, best.timestamp);
+    await saveCache('market', mstate);
+    const teamName = new Map();
+    for (const a of apps) for (const w of appWallets.get(a.id) ?? []) if (!teamName.has(w.toLowerCase())) teamName.set(w.toLowerCase(), a.name.trim());
+    const labelOf = (w) => {
+      const team = teamName.get(w);
+      const exchange = EXCHANGE_WALLETS.get(w);
+      return team || exchange ? { ...(team ? { team } : {}), ...(exchange ? { exchange } : {}) } : null;
+    };
+    market = marketSummary(mstate, { nowTs: best.timestamp, priceAt, labelOf });
+    log(`market: ${uniq.length} pool transfers in ${mPools.size} pools → ${trades} trades, ${liquidityTxs.size} liquidity txs; 24h sold ${market.windows.h24.sold} bought ${market.windows.h24.bought} by ${market.windows.h24.wallets} wallets`);
+  } catch (e) {
+    log(`market: FAILED ${e.message} (left out this run)`);
+  }
+
   await mkdir(OUT, { recursive: true });
   await writeFile(
     `${OUT}/summary.json`,
@@ -1397,6 +1434,7 @@ async function main() {
         ...summary,
         paymentWallets: paymentByApp,
         exchanges: { source: EXCHANGE_SOURCE, wallets: Object.fromEntries(EXCHANGE_WALLETS), byApp: exchangeByApp },
+        market,
       },
       null,
       1,

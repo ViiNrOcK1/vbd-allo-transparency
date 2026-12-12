@@ -579,6 +579,56 @@ export function exchangesCard(el, data) {
   show(false);
 }
 
+// ── B3TR market record (src/market.mjs): every DEX buy and sell since Dec 7 2026 ──
+export function marketCard(el, data) {
+  const m = data.market;
+  if (!m) {
+    el.hidden = true;
+    return;
+  }
+  const e2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const n = (x) => fmt(Math.round(x));
+  const signed = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
+  const usd = (x) => (x == null ? '—' : '$' + fmt(Math.round(x)));
+  const when = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric' });
+  const wl = (a) => `<a href="https://explore.vechain.org/accounts/${e2(a)}" target="_blank" rel="noopener">${e2(a.slice(0, 6))}…${e2(a.slice(-4))}</a>`;
+  const tag = (r) => [r.team ? `team: ${r.team}` : '', r.exchange ? `exchange: ${r.exchange}` : ''].filter(Boolean).map((t) => `<span class="tag">${e2(t)}</span>`).join(' ');
+  const h24 = m.windows.h24;
+  const price = m.priceNow == null ? '—' : '$' + Number(m.priceNow).toPrecision(3);
+  const state = { win: 'h24' };
+  const WIN = { h24: 'Last 24 hours', d7: 'Last 7 days', all: 'Since Dec 7, 2026' };
+  const list = (rows, key) => rows.length
+    ? `<div class="nw-wrap"><table class="nw"><thead><tr><th>#</th><th>Wallet (signer)</th><th class="num">Sold</th><th class="num">Bought</th><th class="num">Net</th><th></th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${wl(r.wallet)}</td><td class="num${key === 'sold' ? ' hot' : ''}">${n(r.sold)}</td><td class="num">${n(r.bought)}</td><td class="num">${signed(r.net)}</td><td>${tag(r)}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="fine">None in this window.</p>';
+  const draw = () => {
+    const w = m.windows[state.win];
+    const recent = [...m.buckets].reverse().slice(0, 28);
+    el.innerHTML = `<h3>B3TR market: every DEX buy and sell</h3>
+      <div class="cards">
+        <div class="card"><div class="k">Sold, last 24 h</div><div class="v">${n(h24.sold)} B3TR</div></div>
+        <div class="card"><div class="k">Bought, last 24 h</div><div class="v">${n(h24.bought)} B3TR</div></div>
+        <div class="card"><div class="k">Net, last 24 h</div><div class="v">${signed(h24.bought - h24.sold)}</div><div class="s">${h24.wallets} wallets traded</div></div>
+        <div class="card"><div class="k">B3TR price (day)</div><div class="v">${price}</div></div>
+      </div>
+      <h4>Every 6 hours (last 7 days, newest first)</h4>
+      <div class="nw-wrap"><table class="nw"><thead><tr><th>6 h from</th><th class="num">Sold</th><th class="num">Bought</th><th class="num">Net</th><th class="num">Sellers</th><th class="num">Buyers</th><th class="num">≈US$ sold</th></tr></thead>
+      <tbody>${recent.map((b) => `<tr><td>${e2(when(b.t))}</td><td class="num">${n(b.sold)}</td><td class="num">${n(b.bought)}</td><td class="num${b.net < -1e6 ? ' hot' : ''}">${signed(b.net)}</td><td class="num">${b.sellers}</td><td class="num">${b.buyers}</td><td class="num">${usd(b.usdSold)}</td></tr>`).join('')}</tbody></table></div>
+      <h4>Biggest sellers and buyers</h4>
+      <p class="mkt-win">${Object.entries(WIN).map(([k, label]) => `<button type="button" data-win="${k}" class="${k === state.win ? 'on' : ''}">${label}</button>`).join(' ')}</p>
+      <p class="fine">${WIN[state.win]}: ${n(w.sold)} sold, ${n(w.bought)} bought by ${w.wallets} wallets.</p>
+      <h5>Top sellers</h5>${list(w.sellers, 'sold')}
+      <h5>Top buyers</h5>${list(w.buyers, 'bought')}
+      <h4>Day by day since Dec 7, 2026</h4>
+      <div class="nw-wrap"><table class="nw"><thead><tr><th>Day (UTC)</th><th class="num">Sold</th><th class="num">Bought</th><th class="num">Net</th><th class="num">Trades</th><th class="num">Price</th></tr></thead>
+      <tbody>${[...m.daily].reverse().map((d) => `<tr><td>${e2(d.day)}</td><td class="num">${n(d.sold)}</td><td class="num">${n(d.bought)}</td><td class="num">${signed(d.net)}</td><td class="num">${d.trades}</td><td class="num">${d.price == null ? '—' : '$' + Number(d.price).toPrecision(3)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="fine">Liquidity since Dec 7: ${n(m.liquidity.added)} B3TR added to the pools, ${n(m.liquidity.removed)} removed (not counted as trades).</p>
+      <p class="fine">${e2(m.method)} Wallets are shown as the chain records them; a big seller here isn't accused of anything, and everyone is free to trade. Updated every 6 hours.</p>`;
+    el.querySelectorAll('[data-win]').forEach((b) => b.addEventListener('click', () => { state.win = b.dataset.win; draw(); }));
+  };
+  draw();
+}
+
 export function renderCharts(data) {
   const root = document.getElementById('charts');
   if (!root || !data?.apps?.length) return;
@@ -589,7 +639,8 @@ export function renderCharts(data) {
     <div class="viz-card" id="viz-users"></div>
     <div class="viz-card" id="viz-new"></div>
     <div class="viz-card" id="viz-exchanges"></div>
-    <div class="viz-card" id="viz-networks"></div>`;
+    <div class="viz-card" id="viz-networks"></div>
+    <div class="viz-card" id="viz-market"></div>`;
   const pick = (mode) => (mode === 'all' ? data.apps : data.apps.filter((a) => a.active));
   // Visible BEFORE drawing, so the line chart measures its real width (it was
   // measuring a hidden card and drawing at 280px, then scaling up huge).
@@ -614,6 +665,7 @@ export function renderCharts(data) {
   repaintUsers = withFilter(root.querySelector('#viz-users'), (mode) => usersChart(root.querySelector('#viz-users'), { ...data, apps: pick(mode) }, usersState, () => repaintUsers()));
   newWalletsCard(root.querySelector('#viz-new'), data);
   exchangesCard(root.querySelector('#viz-exchanges'), data);
+  try { marketCard(root.querySelector('#viz-market'), data); } catch (e) { console.error('market', e); }
   const netState = { all: false };
   let repaintNet = () => {};
   repaintNet = withFilter(root.querySelector('#viz-networks'), (mode) => networksChart(root.querySelector('#viz-networks'), { ...data, apps: pick(mode), allApps: data.apps }, netState, () => repaintNet()));
