@@ -304,16 +304,25 @@ export function sellerRows(apps) {
     r.own = Math.max(0, r.sold + r.other - r.appSold - r.appOther - r.rev);
     r.soldCountedB3tr = (r.soldB3tr - r.resoldB3tr) * sh.sold;
     r.otherCountedB3tr = r.otherB3tr * sh.other;
-    r.soldCountedUsd = r.appSold;
-    r.rank = r.appSold + r.appOther;
     // Grant money inside the team money (up to the grant), sales first.
     const countedB3tr = r.soldCountedB3tr + r.otherCountedB3tr;
     const gShare = countedB3tr > 0 ? Math.min(r.grantsB3tr, countedB3tr) / countedB3tr : 0;
-    const g = gShare * r.rank;
-    r.grantOutB3tr = Math.min(r.grantsB3tr, countedB3tr);
-    r.grantOutPct = Math.round(gShare * 100);
+    const g = gShare * (r.appSold + r.appOther);
     r.grantInSold = Math.min(g, r.appSold);
     r.grantInOther = g - r.grantInSold;
+    // Grant money sold straight from the wallet the grant was paid to (or one
+    // it passed it on to), never through the team wallet: still VeBetterDAO
+    // money the team sold (Vinny, 2026-12-12: B3TR BEACH's grant). Added to
+    // the team money; it's all grant money.
+    r.grantSoldElsewhereB3tr = r.grantElsewhereB3tr;
+    r.grantSoldElsewhereUsd = r.grantElsewhereUsd;
+    r.appSold += r.grantElsewhereUsd;
+    r.soldCountedB3tr += r.grantElsewhereB3tr;
+    r.grantInSold += r.grantElsewhereUsd;
+    r.grantOutB3tr = Math.min(r.grantsB3tr, countedB3tr) + r.grantElsewhereB3tr;
+    r.grantOutPct = r.soldCountedB3tr + r.otherCountedB3tr > 0 ? Math.round((r.grantOutB3tr / (r.soldCountedB3tr + r.otherCountedB3tr)) * 100) : 0;
+    r.soldCountedUsd = r.appSold;
+    r.rank = r.appSold + r.appOther;
   }
   // Every team wallet, including ones that never sold or moved anything out.
   return [...by.values()].sort((x, y) => y.rank - x.rank || x.names[0].localeCompare(y.names[0]));
@@ -339,12 +348,13 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
         const grantTip = r.grantAllB3tr >= 1
           ? `<br><span class="sw sg"></span>Grant: ${usd(r.grantAllUsd)} (${fmt(r.grantAllB3tr)} B3TR) when paid` +
             (elsewhere >= 1 ? `<br>&nbsp;&nbsp;${fmt(r.grantsB3tr)} B3TR of it reached the team wallet` : '') +
-            (r.grantElsewhereB3tr >= 1 ? `<br>&nbsp;&nbsp;${fmt(r.grantElsewhereB3tr)} B3TR of it sold from another wallet (${usd(r.grantElsewhereUsd)}), not in this bar` : '') +
+            (r.grantElsewhereB3tr >= 1 ? `<br>&nbsp;&nbsp;${fmt(r.grantElsewhereB3tr)} B3TR of it sold from the wallet it was paid to (${usd(r.grantElsewhereUsd)}), counted in the team money` : '') +
             (r.grantOutB3tr >= 1 ? `<br>&nbsp;&nbsp;up to ${fmt(r.grantOutB3tr)} B3TR (${r.grantOutPct}%) of the team money that left could be grant money` : '')
           : '';
         const tipHtml = `<strong>${esc(name)}</strong>${r.names.length > 1 ? ' (one shared wallet)' : ''}` +
           `<br><strong>Team money (VeBetterDAO money): ${usd(r.rank)}</strong>` +
           `<br><span class="sw s2"></span>Sold: ${usd(r.appSold)} (${fmt(r.soldCountedB3tr)} B3TR)` +
+          (r.grantSoldElsewhereB3tr >= 1 ? `<br>&nbsp;&nbsp;incl. ${usd(r.grantSoldElsewhereUsd)} (${fmt(r.grantSoldElsewhereB3tr)} B3TR) of grant money sold from the wallet the grant was paid to, not the team wallet` : '') +
           `<br><span class="sw s4"></span>Sent to other wallets: ${usd(r.appOther)} (${fmt(r.otherCountedB3tr)} B3TR)` +
           grantTip +
           (r.rev >= 0.5 ? `<br><span class="sw s6"></span>App income sold or moved: ${usd(r.rev)} (B3TR paid in by contracts such as ticket sales or subscriptions; not counted)` : '') +
@@ -365,7 +375,7 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
       .join('')}</div>
     <p class="fine"><strong>Team money is VeBetterDAO money only</strong>: the team’s share of allocations, anything from the app’s rewards pool, and grants. Each team’s wallets are replayed in time order and every B3TR in them is tracked as one of three kinds, which stay apart however they’re moved (between the team’s wallets, into VOT3 or liquidity and back, out to another wallet and back):</p>
     <ul class="fine">
-      <li><strong>VeBetterDAO money</strong> (counted, ranked): ${usd(sum('appSold'))} sold for another token and ${usd(sum('appOther'))} sent to other wallets across all apps. <strong class="grant-t">Violet</strong> is the part that could be grant money (up to the grant).</li>
+      <li><strong>VeBetterDAO money</strong> (counted, ranked): ${usd(sum('appSold'))} sold for another token and ${usd(sum('appOther'))} sent to other wallets across all apps. <strong class="grant-t">Violet</strong> is the part that could be grant money (up to the grant). A grant sold straight from the wallet it was paid to, without passing through the team wallet, is counted too.</li>
       <li><strong>App income</strong> (teal, not counted): ${usd(sum('rev'))}. B3TR paid in by contracts that aren’t DEX pools or routers, such as ticket sales, subscriptions or payment contracts.</li>
       <li><strong>The wallets’ own B3TR</strong> (grey, not counted): ${usd(sum('own'))}. B3TR they bought themselves (a sale is covered first by B3TR bought before it), personal B3TR sent in from other wallets, voter rewards. Payments users send straight from their own wallets can’t be told apart from this, so they’re here too.</li>
     </ul>

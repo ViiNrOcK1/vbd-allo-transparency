@@ -44,6 +44,17 @@ describe('grant money inside what teams sold or moved', () => {
     teamWallet: { sent: { sold: String(BigInt(soldB) * E) }, grants: { total: String(BigInt(grantB) * E) } },
     valueUsd: { sold: soldUsd, toOtherWallets: otherUsd, allocation: 100, grants: grantUsd, toOtherWalletsB3tr: { net: String(BigInt(otherB) * E) } },
   });
+  it('a grant sold from the wallet it was paid to counts as team money (B3TR BEACH)', () => {
+    const a = app(0, 0, 600, 0, 0, 100);
+    a.teamWallet.grants.received = String(900n * E);
+    a.teamWallet.grants.via = [{ address: '0xg', wholeGrant: true, soldElsewhere: String(300n * E), soldElsewhereUsd: 25 }];
+    const [r] = sellerRows([a]);
+    expect(r.rank).toBeCloseTo(25);
+    expect(r.soldCountedB3tr).toBe(300);
+    expect(r.grantInSold).toBeCloseTo(25);
+    expect(r.grantOutB3tr).toBe(300);
+  });
+
   it('colours at most the grant, counted against sales first', () => {
     // 1,000 left but the app only ever paid it the 800 grant: 800 is counted
     // (80% of $60 sold + $40 moved = $48 + $32), all of it grant money.
