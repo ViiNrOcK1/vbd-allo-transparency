@@ -222,13 +222,24 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       const appIn =
         sum((flows.inflows ?? []).filter((f) => APP_IN.has(f.kind) || ((f.kind === 'other_wallet' || f.kind === 'other_contract') && grantsTo[f.from.toLowerCase()])).map((f) => f.value)) +
         (vot3Grant < fromVot3 ? vot3Grant : fromVot3);
+      // App money it sent back (to the rewards pool, the DAO, the app's other
+      // team wallets) can't also have been sold.
+      const returned = sum(flows.outflows.filter((f) => f.kind === 'rewards_pool' || f.kind === 'to_dao' || f.kind === 'internal').map((f) => f.value));
+      const appAvail = appIn > returned ? appIn - returned : ZERO;
       const sold = sum(flows.outflows.filter((f) => f.kind === 'sold').map((f) => f.value)) - resold;
-      const other = sum(flows.outflows.filter((f) => f.kind === 'other_wallet').map((f) => f.value));
+      // To other wallets, net per wallet: B3TR that went out and came back
+      // from the same wallet is a round trip, not money out.
+      const backFrom = new Map();
+      for (const f of flows.inflows ?? []) if (f.kind === 'other_wallet') backFrom.set(f.from.toLowerCase(), (backFrom.get(f.from.toLowerCase()) ?? ZERO) + f.value);
+      const outTo = new Map();
+      for (const f of flows.outflows) if (f.kind === 'other_wallet') outTo.set(f.to.toLowerCase(), (outTo.get(f.to.toLowerCase()) ?? ZERO) + f.value);
+      let other = ZERO;
+      for (const [to, v] of outTo) { const b = backFrom.get(to) ?? ZERO; if (v > b) other += v - b; }
       candSold += sold;
       candOther += other;
       const out = sold + other;
-      if (out <= appIn) { countedSold += sold; countedOther += other; }
-      else if (out > ZERO) { countedSold += (sold * appIn) / out; countedOther += (other * appIn) / out; }
+      if (out <= appAvail) { countedSold += sold; countedOther += other; }
+      else if (out > ZERO) { countedSold += (sold * appAvail) / out; countedOther += (other * appAvail) / out; }
     }
     const share = (a, b) => (b > ZERO ? Number((a * 1_000_000n) / b) / 1_000_000 : 1);
     const appMoneyShare = { sold: share(countedSold, candSold), other: share(countedOther, candOther), soldB3tr: countedSold.toString(), otherB3tr: countedOther.toString() };
