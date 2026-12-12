@@ -359,7 +359,7 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
           grantTip +
           (r.rev >= 0.5 ? `<br><span class="sw s6"></span>App income sold or moved: ${usd(r.rev)} (B3TR paid in by contracts such as ticket sales or subscriptions; not counted)` : '') +
           (r.own >= 0.5 ? `<br><span class="sw s5"></span>The wallets’ own B3TR: ${usd(r.own)}${r.resoldB3tr >= 1 ? `, incl. ${fmt(r.resoldB3tr)} B3TR they bought themselves and sold again` : ''} (not counted)` : '') +
-          `<br>All of it together: ${fmt(r.soldB3tr)} B3TR swapped, ${usd(r.sold + r.other)} sold or moved out` +
+          `<br>All of it together: ${fmt(r.soldB3tr + (r.grantSoldElsewhereB3tr ?? 0))} B3TR swapped, ${usd(r.sold + r.other + (r.grantSoldElsewhereUsd ?? 0))} sold or moved out` +
           `<br>Allocation was worth ${usd(r.allocated)} when received`;
         const w = (x) => ((x / max) * 100).toFixed(2);
         const g = r.grantInSold + r.grantInOther;
