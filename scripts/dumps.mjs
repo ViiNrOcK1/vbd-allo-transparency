@@ -84,7 +84,7 @@ for (const l of logs) {
   const v = BigInt(l.data);
   const who = (l.meta.txOrigin ?? from_).toLowerCase();
   sold += v;
-  const s = sellers.get(who) ?? { b3tr: 0n, n: 0, first: l.meta.blockTimestamp, last: 0 };
+  const s = sellers.get(who) ?? { b3tr: 0n, n: 0, first: l.meta.blockTimestamp, last: 0, tx: l.meta.txID };
   s.b3tr += v; s.n++; s.last = l.meta.blockTimestamp;
   sellers.set(who, s);
   const h = new Date(l.meta.blockTimestamp * 1000).toISOString().slice(0, 13);
@@ -147,5 +147,5 @@ for (const [w, s] of top.slice(0, 6)) {
   say(`trace seller #${traces.length}: VET held ${traces.at(-1).vet.toLocaleString('en-US')}; known VeBetterDAO sources within 2 hops: ${[...new Set(known)].join(', ') || 'none'}; unknown wallets in its top sources: ${hop1.filter((x) => !x.known).length}`);
 }
 await mkdir('investigate', { recursive: true });
-await writeFile('investigate/out.json', JSON.stringify({ hours: HOURS, pools: [...pools], traces, appSales, top: top.map(([a, s], i) => ({ wallet: a, name: names[i] || null, label: label(a, i), b3tr: Math.round(b3(s.b3tr)), swaps: s.n, first: s.first, last: s.last })) }));
+await writeFile('investigate/out.json', JSON.stringify({ hours: HOURS, pools: [...pools], traces, appSales, allSellers: [...sellers].map(([a, s]) => ({ wallet: a, b3tr: Math.round(b3(s.b3tr)), swaps: s.n, first: s.first, last: s.last, tx: s.tx })), top: top.map(([a, s], i) => ({ wallet: a, name: names[i] || null, label: label(a, i), b3tr: Math.round(b3(s.b3tr)), swaps: s.n, first: s.first, last: s.last })) }));
 say('done');
