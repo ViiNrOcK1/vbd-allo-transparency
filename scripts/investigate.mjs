@@ -47,6 +47,11 @@ if (String(target).startsWith('watch:')) {
   await import('./watch.mjs');
   process.exit(0);
 }
+if (String(target).startsWith('whales')) {
+  process.env.APP = target;
+  await import('./whales.mjs');
+  process.exit(0);
+}
 if (String(target).startsWith('foundation')) {
   process.env.APP = target;
   await import('./foundation.mjs');
