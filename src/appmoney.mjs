@@ -10,6 +10,8 @@
 //
 //   - a sale uses B3TR the wallet bought itself first (its own trading),
 //     then the rest of its balance in proportion;
+//   - B3TR sent back to the rewards pool / DAO comes out of the app part
+//     first (that's the app's money going home);
 //   - anything else that leaves takes its mix with it: to VOT3 or into a
 //     pool's liquidity (and comes back the same way), to another team wallet,
 //     back to the rewards pool / DAO, or to an outside wallet (and if that
@@ -92,6 +94,15 @@ export function appMoneyFlow(myWallets, wallets, grantsTo = {}) {
     }
     // Everything else: bought B3TR leaving another way becomes plain own.
     if (b.bought > 0) { b.own += b.bought; b.bought = 0; }
+    // Money sent back to VeBetterDAO (rewards pool, DAO) is the app's money
+    // going home: it comes out of the app part first (#BEASTMODE put 10.7k
+    // of its 16k back into its rewards pool).
+    if (RETURNED.has(e.kind)) {
+      const a = Math.min(b.app, e.v);
+      b.app -= a;
+      if (e.v > a) take(b, e.v - a);
+      continue;
+    }
     const t = take(b, e.v);
     if (e.kind === 'vot3') { vot3.app += t.app; vot3.own += t.own; }
     else if (e.kind === 'liquidity') { lp.app += t.app; lp.own += t.own; }

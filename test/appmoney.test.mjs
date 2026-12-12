@@ -24,7 +24,7 @@ describe('app money vs the wallets’ own B3TR', () => {
 
   it('money sent back to the rewards pool cannot also be sold', () => {
     const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'pool_withdrawal', 100), i(2, 'other_wallet', 100)], outflows: [o(3, 'rewards_pool', 100), o(4, 'sold', 100)] } });
-    expect(r.soldApp).toBeCloseTo(50); // half the remaining mix was app money
+    expect(r.soldApp).toBeCloseTo(0); // the 100 sent back was the app's; what's left is own
   });
 
   it('app money moved to another team wallet, staked and unstaked, still counts when sold', () => {
