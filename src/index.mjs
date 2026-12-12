@@ -181,13 +181,15 @@ async function main() {
     }
     return pools[addr];
   };
+  // v2 (2026-12-12): also records liquidity removals (burns) and V3 mints;
+  // older cached entries are read again once.
   const poolEventsOf = async (txId) => {
-    if (!receipts[txId]) {
+    if (!receipts[txId] || receipts[txId].v !== 2) {
       const r = await thor.receipt(txId);
-      const { swaps, mints } = receiptPoolEvents(r);
-      receipts[txId] = { swaps: [...swaps], mints: [...mints] };
+      const { swaps, mints, burns } = receiptPoolEvents(r);
+      receipts[txId] = { v: 2, swaps: [...swaps], mints: [...mints], burns: [...burns] };
     }
-    return { swaps: new Set(receipts[txId].swaps), mints: new Set(receipts[txId].mints) };
+    return { swaps: new Set(receipts[txId].swaps), mints: new Set(receipts[txId].mints), burns: new Set(receipts[txId].burns ?? []) };
   };
 
   // One wallet's B3TR in and out, every transfer labelled (classify.mjs).
@@ -236,16 +238,25 @@ async function main() {
     );
     const inDecoded = inLogs.map((l) => {
       const { args: e } = decode(l);
-      return { from: e.from.toLowerCase(), value: e.value, at: l.meta.blockTimestamp };
+      return { from: e.from.toLowerCase(), value: e.value, at: l.meta.blockTimestamp, txId: l.meta.txID };
     });
-    const senders = [...new Set(inDecoded.map((d) => d.from))].filter((f) => !own.has(f) && !VBD_CONTRACTS[f]);
+    const senders = [...new Set(inDecoded.map((d) => d.from))].filter((f) => !own.has(f) && !VBD_CONTRACTS[f] && !GRANT_SOURCES.has(f));
     await mapLimit(senders, 10, (f) => isContract(f));
     await mapLimit(senders.filter((f) => contracts[f]), 8, (f) => holdsB3tr(f));
+    // What each transaction from a contract did: a swap (a purchase, maybe
+    // through a router) or a liquidity removal.
+    const inTx = [...new Set(inDecoded.filter((d) => senders.includes(d.from) && contracts[d.from]).map((d) => d.txId))];
+    const inEvents = new Map();
+    await mapLimit(inTx, 8, async (txId) => {
+      const ev = await poolEventsOf(txId);
+      for (const p of [...ev.swaps, ...ev.burns]) await holdsB3tr(p);
+      inEvents.set(txId, ev);
+    });
     const inflows = inDecoded.map((d) => ({
       from: d.from,
       value: d.value,
       at: d.at,
-      kind: classifyInflow({ from: d.from, ownWallets: own, vbdContracts: VBD_CONTRACTS, isContract: Boolean(contracts[d.from]), isB3trPool: Boolean(pools[d.from]) }),
+      kind: classifyInflow({ from: d.from, ownWallets: own, vbdContracts: VBD_CONTRACTS, isContract: Boolean(contracts[d.from]), isB3trPool: Boolean(pools[d.from]), poolEvents: inEvents.get(d.txId) ?? null, b3trPools }),
     }));
     return { balance, outflows, inflows, transfersOut: out.length };
   }

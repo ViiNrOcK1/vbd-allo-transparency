@@ -261,6 +261,7 @@ export function sellerRows(apps) {
     const tok = (x) => (x ? Number(BigInt(x) / 10n ** 18n) : 0);
     r.soldB3tr = Math.max(r.soldB3tr, tok(a.teamWallet?.sent?.sold));
     r.boughtB3tr = Math.max(r.boughtB3tr, tok(a.teamWallet?.received?.bought));
+    r.resoldOwnB3tr = Math.max(r.resoldOwnB3tr ?? 0, tok(a.teamWallet?.resoldOwn ?? '0'));
     r.otherB3tr = Math.max(r.otherB3tr, tok(v.toOtherWalletsB3tr?.net));
     // grantsB3tr = the part of the grant that reached the team wallet (what
     // the bar can contain); grantAll = the whole grant; grantElsewhere = grant
@@ -294,7 +295,8 @@ export function sellerRows(apps) {
   // what it bought, a sale is counted as that; only the rest can be app
   // money. Shown separately and left out of the ranking.
   for (const r of by.values()) {
-    r.resoldB3tr = Math.min(r.boughtB3tr, r.soldB3tr);
+    // resoldOwn (aggregate.mjs) is time-ordered: only purchases made before a sale count.
+    r.resoldB3tr = Math.min(r.resoldOwnB3tr ?? 0, r.soldB3tr);
     r.resold = r.soldB3tr > 0 ? (r.sold * r.resoldB3tr) / r.soldB3tr : 0;
     r.grantInSold = Math.min(r.grantInSold, r.sold - r.resold);
     r.grantInOther = Math.min(r.grantInOther, r.other);
@@ -328,7 +330,7 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
             (r.grantElsewhereB3tr >= 1 ? `<br>&nbsp;&nbsp;${fmt(r.grantElsewhereB3tr)} B3TR of it sold from another wallet (${usd(r.grantElsewhereUsd)}), not in this bar` : '') +
             (r.grantOutB3tr >= 1 ? `<br>Up to ${fmt(r.grantOutB3tr)} B3TR (${r.grantOutPct}%) of what the team wallet sold or moved could be grant money` : '')
           : '';
-        const tipHtml = `<strong>${esc(name)}</strong>${r.names.length > 1 ? ' (one shared wallet)' : ''}<br><span class="sw s2"></span>Sold: ${usd(r.sold)} (${fmt(r.soldB3tr)} B3TR)${r.resoldB3tr >= 1 ? `<br>&nbsp;&nbsp;<span class="sw s5"></span>${fmt(r.resoldB3tr)} B3TR of it covered by B3TR the wallet bought itself (${usd(r.resold)}): its own trading, not app money` : ''}<br><span class="sw s4"></span>To other wallets: ${usd(r.other)} (${fmt(r.otherB3tr)} B3TR)${grantTip}<br>Allocation was worth ${usd(r.allocated)} when received`;
+        const tipHtml = `<strong>${esc(name)}</strong>${r.names.length > 1 ? ' (one shared wallet)' : ''}<br><span class="sw s2"></span>Sold: ${usd(r.sold)} (${fmt(r.soldB3tr)} B3TR)${r.resoldB3tr >= 1 ? `<br>&nbsp;&nbsp;<span class="sw s5"></span>${fmt(r.resoldB3tr)} B3TR of it covered by B3TR the wallet bought itself beforehand (${usd(r.resold)}): its own trading, not app money` : ''}<br><span class="sw s4"></span>To other wallets: ${usd(r.other)} (${fmt(r.otherB3tr)} B3TR)${grantTip}<br>Allocation was worth ${usd(r.allocated)} when received`;
         const w = (x) => ((x / max) * 100).toFixed(2);
         const g = r.grantInSold + r.grantInOther;
         return `<div class="users-row sel" tabindex="0" data-tip="${esc(tipHtml)}">
@@ -340,7 +342,7 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
         </div>`;
       })
       .join('')}</div>
-    <p class="fine">Dollars, not B3TR: each transfer is valued at that day’s B3TR price (hover a row for the B3TR amounts). B3TR was worth far more in early 2025 than now, so a big B3TR sale this year can be a small dollar figure. All apps: ${usd(totalSold)} sold in proven swaps, ${usd(totalOther)} sent to other wallets. “Sold” only counts swaps we can prove on-chain, so it’s a floor. It means B3TR was swapped for another token (usually VET), not that anyone cashed out; money reaching exchanges is shown in its own chart. <strong class="grant-t">Violet</strong> is grant money: the Grants column is the whole grant or DAO treasury money for the app (on top of its allocation), valued on the days it was paid, even when it was paid to another wallet first; the violet part of the bar is how much of what left the team wallet could be grant money. Grant money sold from the wallet it was paid to is in the row's details, not in the bar. B3TR is interchangeable, so the chain can’t say which coins were sold; violet is “up to”, never more than the grant. <strong>Grey</strong> is B3TR a team wallet bought in a pool itself and later sold again: that's trading its own money, so it's shown apart, not counted in the total, and not used to rank. B3TR is interchangeable, so this is an estimate: sales up to what the wallet bought are counted as its own. Apps that share one team wallet are one row. Moving B3TR out isn’t wrong in itself — teams pay real costs — this just shows the size.</p>`;
+    <p class="fine">Dollars, not B3TR: each transfer is valued at that day’s B3TR price (hover a row for the B3TR amounts). B3TR was worth far more in early 2025 than now, so a big B3TR sale this year can be a small dollar figure. All apps: ${usd(totalSold)} sold in proven swaps, ${usd(totalOther)} sent to other wallets. “Sold” only counts swaps we can prove on-chain, so it’s a floor. It means B3TR was swapped for another token (usually VET), not that anyone cashed out; money reaching exchanges is shown in its own chart. <strong class="grant-t">Violet</strong> is grant money: the Grants column is the whole grant or DAO treasury money for the app (on top of its allocation), valued on the days it was paid, even when it was paid to another wallet first; the violet part of the bar is how much of what left the team wallet could be grant money. Grant money sold from the wallet it was paid to is in the row's details, not in the bar. B3TR is interchangeable, so the chain can’t say which coins were sold; violet is “up to”, never more than the grant. <strong>Grey</strong> is B3TR a team wallet bought in a pool itself and later sold again: that's trading its own money, so it's shown apart, not counted in the total, and not used to rank. B3TR is interchangeable, so this is an estimate: in time order, sales are covered first by B3TR the wallet bought before them; only the rest can be app money. Apps that share one team wallet are one row. Moving B3TR out isn’t wrong in itself — teams pay real costs — this just shows the size.</p>`;
   showAllButton(el, all.length, state, repaint);
 }
 

@@ -67,3 +67,27 @@ describe('B3TR market record', () => {
     expect(b).toMatchObject({ sellers: 1, buyers: 1 });
   });
 });
+
+import { classifyInflow, receiptPoolEvents } from '../src/classify.mjs';
+import { TOPIC, VBD_CONTRACTS } from '../src/abi.mjs';
+
+describe('inflows from swaps vs liquidity removals', () => {
+  const own = new Set();
+  const ROUTER = '0x' + '6'.repeat(40);
+  const pools = new Set([P1]);
+  const ev = (t0, addr) => ({ outputs: [{ events: [{ address: addr, topics: [t0] }] }] });
+  const c = (poolEvents, extra = {}) => classifyInflow({ from: ROUTER, ownWallets: own, vbdContracts: VBD_CONTRACTS, isContract: true, isB3trPool: false, poolEvents, b3trPools: pools, ...extra });
+  it('a swap through a router is a purchase', () => {
+    expect(c(receiptPoolEvents(ev(TOPIC.swapV2, P1)))).toBe('bought');
+  });
+  it('a V2 burn or V3 burn/collect is liquidity coming back, not a purchase', () => {
+    expect(c(receiptPoolEvents(ev(TOPIC.burnV2, P1)), { from: P1, isB3trPool: true })).toBe('lp_removed');
+    expect(c(receiptPoolEvents(ev(TOPIC.collectV3, P1)))).toBe('lp_removed');
+  });
+  it('a swap in a pool without B3TR is not a purchase of B3TR', () => {
+    expect(c(receiptPoolEvents(ev(TOPIC.swapV2, P2)))).toBe('other_contract');
+  });
+  it('V3 mints count as liquidity added', () => {
+    expect([...receiptPoolEvents(ev(TOPIC.mintV3, P1)).mints]).toEqual([P1]);
+  });
+});

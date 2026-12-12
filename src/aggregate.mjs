@@ -168,6 +168,28 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         recipients.set(key, r);
       }
     }
+    // Re-sales of B3TR the team wallets bought themselves (#BEASTMODE,
+    // 2026-12-12). In time order: every purchase adds to the wallets' own
+    // B3TR, every sale uses that first. Only purchases made BEFORE a sale can
+    // cover it, so selling app money and buying back later doesn't hide.
+    const ownEvents = [];
+    for (const w of myWallets) {
+      const flows = wallets[w];
+      if (!flows) continue;
+      for (const f of flows.inflows ?? []) if (f.kind === 'bought') ownEvents.push({ at: f.at ?? 0, buy: true, v: f.value });
+      for (const f of flows.outflows) if (f.kind === 'sold') ownEvents.push({ at: f.at ?? 0, buy: false, v: f.value });
+    }
+    ownEvents.sort((x, y) => x.at - y.at || (x.buy === y.buy ? 0 : x.buy ? -1 : 1));
+    let ownAvailable = ZERO;
+    let resoldOwn = ZERO;
+    for (const e of ownEvents) {
+      if (e.buy) ownAvailable += e.v;
+      else {
+        const take = e.v < ownAvailable ? e.v : ownAvailable;
+        resoldOwn += take;
+        ownAvailable -= take;
+      }
+    }
     const receivedFromVbd = allocation.toTeam + withdrawnByTeam;
     // Rewards this app paid (distributeReward) to its OWN team wallets, or to
     // wallets that have endorsed it. They leave the pool exactly like user
@@ -408,6 +430,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
           returnedToDao: sent.to_dao.toString(),
         },
         /** The largest proven sales, with their transactions, for anyone to check. */
+        resoldOwn: resoldOwn.toString(),
         largestSales: sales
           .sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0))
           .slice(0, 5)

@@ -28,15 +28,17 @@ export const KINDS = /** @type {const} */ ([
 export function receiptPoolEvents(receipt) {
   const swaps = new Set();
   const mints = new Set();
+  const burns = new Set();
   for (const output of receipt?.outputs ?? []) {
     for (const ev of output.events ?? []) {
       const t0 = ev.topics?.[0];
       const addr = String(ev.address).toLowerCase();
       if (t0 === TOPIC.swapV2 || t0 === TOPIC.swapV3) swaps.add(addr);
-      else if (t0 === TOPIC.mintV2) mints.add(addr);
+      else if (t0 === TOPIC.mintV2 || t0 === TOPIC.mintV3) mints.add(addr);
+      else if (t0 === TOPIC.burnV2 || t0 === TOPIC.burnV3 || t0 === TOPIC.collectV3) burns.add(addr);
     }
   }
-  return { swaps, mints };
+  return { swaps, mints, burns };
 }
 
 /**
@@ -74,7 +76,8 @@ export const IN_KINDS = /** @type {const} */ ([
   'allocation', // team share of a round, from the XAllocationPool
   'pool_withdrawal', // withdrawn from the app's own rewards pool
   'grants_dao', // GrantsManager, Treasury, Timelock or the foundation multisig
-  'bought', // out of a B3TR swap pool (a purchase)
+  'bought', // a swap in a B3TR pool that paid this wallet B3TR (a purchase), direct or through a router / aggregator
+  'lp_removed', // B3TR taken back out of a pool's liquidity (not a purchase)
   'from_vot3', // converted back from VOT3
   'vbd_other', // another VeBetterDAO contract
   'internal', // from another wallet of the same app / team
@@ -86,8 +89,14 @@ const XAP = MAINNET.xAllocationPool.toLowerCase();
 const POOL = MAINNET.x2EarnRewardsPool.toLowerCase();
 const VOT3 = MAINNET.vot3.toLowerCase();
 
-/** Where one transfer INTO a team wallet came from. Pure. */
-export function classifyInflow({ from, ownWallets, vbdContracts, isContract, isB3trPool }) {
+/**
+ * Where one transfer INTO a team wallet came from. Pure.
+ * `poolEvents` (receiptPoolEvents of the transaction, when the sender is a
+ * contract): a liquidity removal on a B3TR pool is 'lp_removed'; a swap on a
+ * B3TR pool is 'bought', also when the B3TR arrives through a router or an
+ * aggregator rather than straight from the pool.
+ */
+export function classifyInflow({ from, ownWallets, vbdContracts, isContract, isB3trPool, poolEvents = null, b3trPools = new Set() }) {
   const a = String(from).toLowerCase();
   if (ownWallets.has(a)) return 'internal';
   if (a === XAP) return 'allocation';
@@ -95,6 +104,10 @@ export function classifyInflow({ from, ownWallets, vbdContracts, isContract, isB
   if (GRANT_SOURCES.has(a)) return 'grants_dao';
   if (a === VOT3) return 'from_vot3';
   if (vbdContracts[a]) return 'vbd_other';
+  if (poolEvents) {
+    for (const p of poolEvents.burns ?? []) if (b3trPools.has(p)) return 'lp_removed';
+    for (const p of poolEvents.swaps ?? []) if (b3trPools.has(p)) return 'bought';
+  }
   if (isB3trPool) return 'bought';
   return isContract ? 'other_contract' : 'other_wallet';
 }

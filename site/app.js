@@ -37,7 +37,8 @@ const IN_LABEL = {
   allocation: 'Allocation (team share)',
   pool_withdrawal: 'Withdrawn from its rewards pool',
   grants_dao: 'Grants / DAO / foundation',
-  bought: 'Bought (out of a B3TR pool)',
+  bought: 'Bought (a swap in a B3TR pool, direct or via a router)',
+  lp_removed: 'Taken back out of a B3TR pool (liquidity removed)',
   from_vot3: 'Converted back from VOT3',
   vbd_other: 'Other VeBetterDAO contract',
   other_contract: 'Other contract',
@@ -300,7 +301,7 @@ function render() {
         <td data-label="All-time allocated">${fmt(allocated)}</td>
         <td data-label="Paid to users" title="Paid to users + paid to its endorsers + taken by team + still in the pool = 100% of what VeBetterDAO gave it (allocation + any DBA top-ups)">${pctTxt(paidPct < 0 ? null : paidPct)}<span class="pctbar"><i style="width:${Math.max(0, Math.min(100, paidPct))}%"></i></span>${a.ratios.toEndorsersPct ? `<span class="sub">+ ${a.ratios.toEndorsersPct}% to its endorsers</span>` : ''}${a.ratios.stillInPoolPct ? `<span class="sub">${a.ratios.stillInPoolPct}% still in pool</span>` : ''}</td>
         <td data-label="Taken by team">${takenCell(a)}</td>
-        <td data-label="Sold by team" class="${soldPct >= 50 ? 'sold-hi' : ''}">${fmt(sold)}<span class="sub">${soldPct === null ? '—' : `${soldPct}% of all received${a.sharedWalletWith.length ? ' (shared)' : ''}`}${a.valueUsd?.sold ? ` · ${usdTxt(a.valueUsd.sold)}` : ''}${Math.min(b3(a.teamWallet.received?.bought), sold) >= 1 ? `<br>${fmt(Math.min(b3(a.teamWallet.received?.bought), sold))} of it covered by B3TR it bought itself` : ''}${a.valueUsd?.toOtherWallets ? `<br>+ ${usdTxt(a.valueUsd.toOtherWallets)} to other wallets` : ''}</span></td>
+        <td data-label="Sold by team" class="${soldPct >= 50 ? 'sold-hi' : ''}">${fmt(sold)}<span class="sub">${soldPct === null ? '—' : `${soldPct}% of all received${a.sharedWalletWith.length ? ' (shared)' : ''}`}${a.valueUsd?.sold ? ` · ${usdTxt(a.valueUsd.sold)}` : ''}${b3(a.teamWallet.resoldOwn ?? '0') >= 1 ? `<br>${fmt(b3(a.teamWallet.resoldOwn))} of it covered by B3TR it bought itself beforehand` : ''}${a.valueUsd?.toOtherWallets ? `<br>+ ${usdTxt(a.valueUsd.toOtherWallets)} to other wallets` : ''}</span></td>
         <td data-label="Team wallet now">${fmt(held)}</td>
       </tr>`;
       return open === a.id ? `${main}<tr class="detail"><td colspan="7">${detailHtml(a)}</td></tr>` : main;

@@ -93,6 +93,13 @@ export const TOPIC = {
   allocationVoteCast: toEventSelector('AllocationVoteCast(address,uint256,bytes32[],uint256[])'),
   swapV2: toEventSelector('Swap(address,uint256,uint256,uint256,uint256,address)'),
   mintV2: toEventSelector('Mint(address,uint256,uint256)'),
+  // Liquidity removed (V2 Burn; V3 Burn + Collect) and V3 liquidity added.
+  // A B3TR inflow in such a transaction is liquidity coming back, not a
+  // purchase (#BEASTMODE, 2026-12-12).
+  burnV2: toEventSelector('Burn(address,uint256,uint256,address)'),
+  mintV3: toEventSelector('Mint(address,address,int24,int24,uint128,uint256,uint256)'),
+  burnV3: toEventSelector('Burn(address,int24,int24,uint128,uint256,uint256)'),
+  collectV3: toEventSelector('Collect(address,address,int24,int24,uint128,uint128)'),
   sync: toEventSelector('Sync(uint112,uint112)'),
   // VeBetter Passport: a wallet linked to (or personhood delegated to)
   // another wallet of the same person. Both addresses are indexed topics.
