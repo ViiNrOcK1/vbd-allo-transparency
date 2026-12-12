@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { appMoneyFlow } from '../src/appmoney.mjs';
+
+const E = 10n ** 18n;
+const A = '0xaaa';
+const B = '0xbbb';
+const X = '0xccc';
+const i = (at, kind, v, from = '0x0') => ({ at, kind, value: BigInt(v) * E, from });
+const o = (at, kind, v, to = '0x1') => ({ at, kind, value: BigInt(v) * E, to });
+
+describe('app money vs the wallets’ own B3TR', () => {
+  it('a personal wallet that never got app money shows nothing (BaTOG)', () => {
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'other_wallet', 1000), i(2, 'bought', 500)], outflows: [o(3, 'sold', 1200), o(4, 'other_wallet', 200, X)] } });
+    expect(r.soldApp).toBe(0);
+    expect(r.otherApp).toBe(0);
+    expect(r.resold).toBe(500);
+  });
+
+  it('sales use what the wallet bought first, then the mix (#BEASTMODE)', () => {
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'pool_withdrawal', 100), i(2, 'bought', 900)], outflows: [o(3, 'sold', 950)] } });
+    expect(r.resold).toBe(900);
+    expect(r.soldApp).toBeCloseTo(50);
+  });
+
+  it('money sent back to the rewards pool cannot also be sold', () => {
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'pool_withdrawal', 100), i(2, 'other_wallet', 100)], outflows: [o(3, 'rewards_pool', 100), o(4, 'sold', 100)] } });
+    expect(r.soldApp).toBeCloseTo(50); // half the remaining mix was app money
+  });
+
+  it('app money moved to another team wallet, staked and unstaked, still counts when sold', () => {
+    const r = appMoneyFlow([A, B], {
+      [A]: { inflows: [i(1, 'pool_withdrawal', 1000)], outflows: [o(2, 'internal', 1000, B)] },
+      [B]: { inflows: [i(2, 'internal', 1000, A), i(4, 'from_vot3', 1000)], outflows: [o(3, 'vot3', 1000), o(5, 'sold', 1000)] },
+    });
+    expect(r.soldApp).toBeCloseTo(1000);
+  });
+
+  it('a round trip through an outside wallet keeps its mix (GreenCart)', () => {
+    const r = appMoneyFlow([A, B], {
+      [A]: { inflows: [i(1, 'pool_withdrawal', 1000)], outflows: [o(2, 'other_wallet', 1000, X)] },
+      [B]: { inflows: [i(3, 'other_wallet', 1000, X)], outflows: [o(4, 'sold', 1000)] },
+    });
+    expect(r.soldApp).toBeCloseTo(1000);
+    expect(r.otherApp).toBeCloseTo(0); // it came back
+  });
+
+  it('grant money forwarded by the grant receiver counts as app money', () => {
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'other_wallet', 500, X)], outflows: [o(2, 'sold', 500)] } }, { [X]: { b3tr: 1n } });
+    expect(r.soldApp).toBeCloseTo(500);
+  });
+});

@@ -2,6 +2,7 @@
 // Amounts are BigInt wei here and decimal strings in the output JSON.
 
 import { IN_KINDS, KINDS } from './classify.mjs';
+import { appMoneyFlow } from './appmoney.mjs';
 
 const ZERO = 0n;
 const sum = (xs) => xs.reduce((a, b) => a + b, ZERO);
@@ -168,81 +169,12 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         recipients.set(key, r);
       }
     }
-    // Re-sales of B3TR the team wallets bought themselves (#BEASTMODE,
-    // 2026-12-12). In time order: every purchase adds to the wallets' own
-    // B3TR, every sale uses that first. Only purchases made BEFORE a sale can
-    // cover it, so selling app money and buying back later doesn't hide.
-    const ownEvents = [];
-    for (const w of myWallets) {
-      const flows = wallets[w];
-      if (!flows) continue;
-      for (const f of flows.inflows ?? []) if (f.kind === 'bought') ownEvents.push({ at: f.at ?? 0, buy: true, v: f.value });
-      for (const f of flows.outflows) if (f.kind === 'sold') ownEvents.push({ at: f.at ?? 0, buy: false, v: f.value });
-    }
-    ownEvents.sort((x, y) => x.at - y.at || (x.buy === y.buy ? 0 : x.buy ? -1 : 1));
-    let ownAvailable = ZERO;
-    let resoldOwn = ZERO;
-    for (const e of ownEvents) {
-      if (e.buy) ownAvailable += e.v;
-      else {
-        const take = e.v < ownAvailable ? e.v : ownAvailable;
-        resoldOwn += take;
-        ownAvailable -= take;
-      }
-    }
-    // App money, wallet by wallet (Vinny, 2026-12-12: "my BaTOG is personal;
-    // if nothing touches it from B3TR Beach it shouldn't show"). A team
-    // wallet's sales and transfers out count only up to the app money that
-    // wallet itself received: team share of allocations, anything from the
-    // app's rewards pool, grants / DAO, and transfers from the app's other
-    // team wallets. Purchases made before a sale cover it first (own
-    // trading). Everything beyond is the wallet's own B3TR.
-    const APP_IN = new Set(['allocation', 'pool_withdrawal', 'grants_dao', 'internal']);
-    let candSold = ZERO;
-    let candOther = ZERO;
-    let countedSold = ZERO;
-    let countedOther = ZERO;
-    for (const w of myWallets) {
-      const flows = wallets[w];
-      if (!flows) continue;
-      const ev = [];
-      for (const f of flows.inflows ?? []) if (f.kind === 'bought') ev.push({ at: f.at ?? 0, k: 'buy', v: f.value });
-      for (const f of flows.outflows) if (f.kind === 'sold') ev.push({ at: f.at ?? 0, k: 'sell', v: f.value });
-      ev.sort((x, y) => x.at - y.at || (x.k === y.k ? 0 : x.k === 'buy' ? -1 : 1));
-      let own = ZERO;
-      let resold = ZERO;
-      for (const e of ev) {
-        if (e.k === 'buy') own += e.v;
-        else { const t = e.v < own ? e.v : own; resold += t; own -= t; }
-      }
-      // + B3TR forwarded by a wallet that got a grant (B3TR BEACH's grant went
-      // to a receiver first), + granted VOT3 converted back to B3TR.
-      const fromVot3 = sum((flows.inflows ?? []).filter((f) => f.kind === 'from_vot3').map((f) => f.value));
-      const vot3Grant = grantsTo[w]?.vot3 ?? ZERO;
-      const appIn =
-        sum((flows.inflows ?? []).filter((f) => APP_IN.has(f.kind) || ((f.kind === 'other_wallet' || f.kind === 'other_contract') && grantsTo[f.from.toLowerCase()])).map((f) => f.value)) +
-        (vot3Grant < fromVot3 ? vot3Grant : fromVot3);
-      // App money it sent back (to the rewards pool, the DAO, the app's other
-      // team wallets) can't also have been sold.
-      const returned = sum(flows.outflows.filter((f) => f.kind === 'rewards_pool' || f.kind === 'to_dao' || f.kind === 'internal').map((f) => f.value));
-      const appAvail = appIn > returned ? appIn - returned : ZERO;
-      const sold = sum(flows.outflows.filter((f) => f.kind === 'sold').map((f) => f.value)) - resold;
-      // To other wallets, net per wallet: B3TR that went out and came back
-      // from the same wallet is a round trip, not money out.
-      const backFrom = new Map();
-      for (const f of flows.inflows ?? []) if (f.kind === 'other_wallet') backFrom.set(f.from.toLowerCase(), (backFrom.get(f.from.toLowerCase()) ?? ZERO) + f.value);
-      const outTo = new Map();
-      for (const f of flows.outflows) if (f.kind === 'other_wallet') outTo.set(f.to.toLowerCase(), (outTo.get(f.to.toLowerCase()) ?? ZERO) + f.value);
-      let other = ZERO;
-      for (const [to, v] of outTo) { const b = backFrom.get(to) ?? ZERO; if (v > b) other += v - b; }
-      candSold += sold;
-      candOther += other;
-      const out = sold + other;
-      if (out <= appAvail) { countedSold += sold; countedOther += other; }
-      else if (out > ZERO) { countedSold += (sold * appAvail) / out; countedOther += (other * appAvail) / out; }
-    }
-    const share = (a, b) => (b > ZERO ? Number((a * 1_000_000n) / b) / 1_000_000 : 1);
-    const appMoneyShare = { sold: share(countedSold, candSold), other: share(countedOther, candOther), soldB3tr: countedSold.toString(), otherB3tr: countedOther.toString() };
+    // App money vs the wallets' own B3TR, replayed in time order (appmoney.mjs).
+    const flowMix = appMoneyFlow(myWallets, wallets, grantsTo);
+    const E12 = 10n ** 12n;
+    const wei = (n) => (BigInt(Math.round(n * 1e6)) * E12).toString();
+    const resoldOwn = BigInt(wei(flowMix.resold));
+    const appMoneyShare = { sold: Math.round(flowMix.share.sold * 1e6) / 1e6, other: Math.round(flowMix.share.other * 1e6) / 1e6, soldB3tr: wei(flowMix.soldApp), otherB3tr: wei(flowMix.otherApp), appHeldNow: wei(flowMix.appNow) };
     const receivedFromVbd = allocation.toTeam + withdrawnByTeam;
     // Rewards this app paid (distributeReward) to its OWN team wallets, or to
     // wallets that have endorsed it. They leave the pool exactly like user
