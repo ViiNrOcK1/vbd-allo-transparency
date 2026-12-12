@@ -112,7 +112,15 @@ export function appMoneyFlow(myWallets, wallets, grantsTo = {}, notIncome = new 
         // More back than the team put in: income if it's the app's own
         // contract (VeLottery's ticket contract paying the team cut), the
         // wallet's own if it's a vault or a contract many teams use (yield).
-        if (e.v > had) (e.kind === 'other_contract' && !isVault(e.cp) && !notIncome.has(e.cp) ? (b.rev += e.v - had) : (b.own += e.v - had));
+        // A grant receiver the team had sent B3TR to (B3TR BEACH sent 200k
+        // back to the wallet its grant was paid to): what it sends beyond
+        // that is still grant money.
+        if (e.v > had) {
+          const x = e.v - had;
+          if (grantsTo[e.cp]) { b.app += x; grantForwarded += x; }
+          else if (e.kind === 'other_contract' && !isVault(e.cp) && !notIncome.has(e.cp)) b.rev += x;
+          else b.own += x;
+        }
         const s = sentTo.get(e.cp);
         if (s) { s.app = Math.max(0, s.app - t.app); s.rev = Math.max(0, s.rev - t.rev); s.all = Math.max(0, s.all - Math.min(e.v, had)); }
       } else if ((e.kind === 'other_wallet' || e.kind === 'other_contract') && grantsTo[e.cp]) { b.app += e.v; grantForwarded += e.v; }

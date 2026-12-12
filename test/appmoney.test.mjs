@@ -71,4 +71,9 @@ describe('app income is kept apart', () => {
     const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'pool_withdrawal', 100), i(3, 'pool_withdrawal', 100), i(4, 'other_wallet', 500)], outflows: [o(2, 'other_wallet', 100, X), o(5, 'rewards_pool', 100), o(6, 'sold', 600)] } });
     expect(r.soldApp + r.otherApp).toBeLessThanOrEqual(100 + 1e-6);
   });
+  it('grant money from the grant wallet still counts after the team sent it some back (B3TR BEACH)', () => {
+    const G = '0xg';
+    const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'other_wallet', 500, G), i(3, 'other_wallet', 400, G)], outflows: [o(2, 'other_wallet', 200, G), o(4, 'sold', 700)] } }, { [G]: { b3tr: 900n * E, vot3: 0n } });
+    expect(r.soldApp).toBeCloseTo(700);
+  });
 });
