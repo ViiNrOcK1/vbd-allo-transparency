@@ -60,24 +60,38 @@ export function userStats(c, nowTs, excludeOf = {}, personOf = null) {
   // Network size: how many reward wallets (any app, 90 days) each person has.
   // B3TR paid to a wallet whose person has 2+ wallets went to a linked
   // multi-wallet network (Vinny, 2026-11-21: show it, so the data proves it).
-  const netSize = new Map();
+  // Also per 30 / 60 days (Pokerdutchie, 2026-12-12: "90 days is a lot of
+  // old data"): the network a wallet belongs to is counted from the wallets
+  // paid in the same window.
+  const NET_WINDOWS = [30, 60, WINDOW_DAYS];
+  const netSizeIn = new Map(NET_WINDOWS.map((w) => [w, new Map()]));
   if (personOf) {
-    const seen = new Set();
-    for (const [at, , r] of c.rows) {
-      const age = nowTs - at;
-      if (age > WINDOW_DAYS * DAY || age < 0 || seen.has(r)) continue;
-      seen.add(r);
-      const p = person(r);
-      netSize.set(p, (netSize.get(p) ?? 0) + 1);
+    for (const w of NET_WINDOWS) {
+      const m = netSizeIn.get(w);
+      const seen = new Set();
+      for (const [at, , r] of c.rows) {
+        const age = nowTs - at;
+        if (age > w * DAY || age < 0 || seen.has(r)) continue;
+        seen.add(r);
+        const p = person(r);
+        m.set(p, (m.get(p) ?? 0) + 1);
+      }
     }
   }
+  const netSize = netSizeIn.get(WINDOW_DAYS);
   for (const [at, a, r, amt] of c.rows) {
     const age = nowTs - at;
     if (age > WINDOW_DAYS * DAY || age < 0) continue;
     const id = c.apps[a];
     if (excludeOf[id]?.has(c.receivers[r])) continue;
     let s = per.get(id);
-    if (!s) per.set(id, (s = { u30: new Set(), u90: new Set(), p30: new Set(), p90: new Set(), payouts30: 0, payouts90: 0, b3tr90: 0, toNetworks90: 0, networkWallets90: new Set(), byReceiver: new Map() }));
+    if (!s) per.set(id, (s = { u30: new Set(), u90: new Set(), p30: new Set(), p90: new Set(), payouts30: 0, payouts90: 0, b3tr90: 0, toNetworks90: 0, networkWallets90: new Set(), byReceiver: new Map(), win: { 30: { b3tr: 0, net: 0, w: new Set() }, 60: { b3tr: 0, net: 0, w: new Set() } } }));
+    for (const w of [30, 60]) {
+      if (age > w * DAY) continue;
+      const x = s.win[w];
+      x.b3tr += amt;
+      if ((netSizeIn.get(w).get(person(r)) ?? 1) >= 2) { x.net += amt; x.w.add(r); }
+    }
     s.u90.add(r);
     s.p90.add(person(r));
     ppl90.add(person(r));
@@ -153,6 +167,9 @@ export function userStats(c, nowTs, excludeOf = {}, personOf = null) {
       payouts90: s.payouts90,
       b3tr90: Math.round(s.b3tr90),
       ...(personOf ? { toNetworks90: Math.round(s.toNetworks90), networkWallets90: s.networkWallets90.size } : {}),
+      b3tr30: Math.round(s.win[30].b3tr),
+      b3tr60: Math.round(s.win[60].b3tr),
+      ...(personOf ? { toNetworks30: Math.round(s.win[30].net), networkWallets30: s.win[30].w.size, toNetworks60: Math.round(s.win[60].net), networkWallets60: s.win[60].w.size } : {}),
       topReceiver90: ranked[0] ? { address: c.receivers[ranked[0][0]], b3tr: Math.round(ranked[0][1]), sharePct: share(1) } : null,
       top5SharePct90: share(5),
       ...(newBy.has(id) ? { newWallets: { perWeek: newBy.get(id).weeks, linked7: newBy.get(id).linked7 } } : {}),

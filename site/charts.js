@@ -484,11 +484,11 @@ function withFilter(card, draw) {
 
 // ── 5. rewards paid to linked multi-wallet networks (Vinny, 2026-11-21:
 // "it should show these numbers so it can be proved from the data alone") ──
-export function networkRows(apps, users) {
+export function networkRows(apps, users, win = 90) {
   return apps
     .map((a) => {
       const x = users?.[a.id.toLowerCase()];
-      return { a, total: x?.b3tr90 ?? 0, net: x?.toNetworks90 ?? 0, wallets: x?.networkWallets90 ?? 0 };
+      return { a, total: x?.[`b3tr${win}`] ?? 0, net: x?.[`toNetworks${win}`] ?? 0, wallets: x?.[`networkWallets${win}`] ?? 0 };
     })
     .filter((r) => r.net > 0)
     .sort((x, y) => y.net - x.net || x.a.name.localeCompare(y.a.name));
@@ -500,21 +500,25 @@ function networksChart(el, data, state = { all: false }, repaint = () => {}) {
     el.hidden = true;
     return;
   }
-  const allRows = networkRows(data.apps, u);
+  // 30 / 60 / 90 days (Pokerdutchie, 2026-12-12). Older data only has 90.
+  const hasWin = Object.values(u).some((x) => x && 'toNetworks30' in x);
+  const win = hasWin ? state.win ?? 30 : 90;
+  const allRows = networkRows(data.apps, u, win);
   const rows = state.all ? allRows : allRows.slice(0, TOP_N);
   const nameOf = new Map((data.allApps ?? data.apps).map((a) => [a.id.toLowerCase(), a.name.trim()]));
   const reviewed = data.users.reviewedNetworks ?? [];
   const totalNet = allRows.reduce((t, r) => t + r.net, 0);
   const vcs = (w) => `https://vechainstats.com/account/${w}`;
   const short = (w) => `${w.slice(0, 6)}…${w.slice(-4)}`;
-  el.innerHTML = `<div class="viz-head"><h3>Rewards paid to linked multi-wallet networks · last 90 days</h3></div>
+  el.innerHTML = `<div class="viz-head"><h3>Rewards paid to linked multi-wallet networks · last ${win} days</h3></div>
+    ${hasWin ? `<p class="mkt-win">${[30, 60, 90].map((d) => `<button type="button" data-netwin="${d}" class="${d === win ? 'on' : ''}">${d} days</button>`).join(' ')}</p>` : ''}
     <div class="users-row users-hd" aria-hidden="true"><span></span><span></span><span class="v">B3TR</span><span class="sh">Of app</span></div>
     <div class="users-rows">${
       rows.length
         ? rows
             .map((r) => {
               const p = r.total ? (r.net / r.total) * 100 : 0;
-              return `<div class="users-row" tabindex="0" data-tip="${esc(`<strong>${esc(r.a.name)}</strong><br>${Math.round(r.net).toLocaleString()} of ${Math.round(r.total).toLocaleString()} B3TR in rewards (90 days) went to ${r.wallets.toLocaleString()} wallets that belong to a linked network of 2+ wallets`)}">
+              return `<div class="users-row" tabindex="0" data-tip="${esc(`<strong>${esc(r.a.name)}</strong><br>${Math.round(r.net).toLocaleString()} of ${Math.round(r.total).toLocaleString()} B3TR in rewards (${win} days) went to ${r.wallets.toLocaleString()} wallets that belong to a linked network of 2+ wallets`)}">
           <span class="nm">${esc(r.a.name)}</span>
           <span class="bar"><i class="s2" style="width:${Math.max(0.5, p).toFixed(2)}%"></i></span>
           <span class="v">${fmt(r.net)}</span>
@@ -524,7 +528,7 @@ function networksChart(el, data, state = { all: false }, repaint = () => {}) {
             .join('')
         : '<p class="fine">No rewards went to linked networks in these apps.</p>'
     }</div>
-    <p class="fine">B3TR each app paid in the last 90 days to wallets that belong to a linked network: one person’s 2+ reward wallets, linked by the rules under the chart above. The bar is that part of the app’s rewards. ${fmt(totalNet)} B3TR across the apps shown. Not every network is a farm (some people simply use two wallets), so the hand-reviewed ones are listed below with their evidence.</p>
+    <p class="fine">B3TR each app paid in the last ${win} days to wallets that belong to a linked network: one person’s 2+ reward wallets paid in the same ${win} days, linked by the rules under the chart above. The bar is that part of the app’s rewards. ${fmt(totalNet)} B3TR across the apps shown. Not every network is a farm (some people simply use two wallets), so the hand-reviewed ones are listed below with their evidence.</p>
     ${
       reviewed.length
         ? `<h4 class="rv-h">Hand-reviewed networks</h4>${reviewed
@@ -549,6 +553,7 @@ function networksChart(el, data, state = { all: false }, repaint = () => {}) {
         : ''
     }`;
   showAllButton(el, allRows.length, state, repaint);
+  el.querySelectorAll('[data-netwin]').forEach((b) => b.addEventListener('click', () => { state.win = Number(b.dataset.netwin); repaint(); }));
 }
 
 // ── new wallets per week (Morb, 2026-11-27: "Mugshot getting hammered by
