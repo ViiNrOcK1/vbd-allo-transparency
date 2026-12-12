@@ -45,12 +45,22 @@ describe('grant money inside what teams sold or moved', () => {
     valueUsd: { sold: soldUsd, toOtherWallets: otherUsd, allocation: 100, grants: grantUsd, toOtherWalletsB3tr: { net: String(BigInt(otherB) * E) } },
   });
   it('colours at most the grant, counted against sales first', () => {
+    // 1,000 left but the app only ever paid it the 800 grant: 800 is counted
+    // (80% of $60 sold + $40 moved = $48 + $32), all of it grant money.
     const [r] = sellerRows([app(600, 400, 800, 60, 40, 200)]);
     expect(r.grantOutB3tr).toBe(800);
-    expect(r.grantOutPct).toBe(80);
-    expect(r.grantInSold).toBeCloseTo(60); // 80% of $100 = $80: all $60 of sales, then $20 of the rest
-    expect(r.grantInOther).toBeCloseTo(20);
+    expect(r.grantOutPct).toBe(100);
+    expect(r.grantInSold).toBeCloseTo(48);
+    expect(r.grantInOther).toBeCloseTo(32);
+    expect(r.own).toBeCloseTo(20);
     expect(r.grantsUsd).toBe(200);
+  });
+  it('a team wallet counts only up to the app money it got (personal wallets, #BEASTMODE 2026-12-12)', () => {
+    const E2 = 10n ** 18n;
+    const [r] = sellerRows([{ name: 'P', teamWallets: ['0x9'], teamWallet: { sent: { sold: String(1000n * E2) }, received: { pool_withdrawal: String(100n * E2), bought: String(400n * E2) }, resoldOwn: String(400n * E2) }, valueUsd: { sold: 100, toOtherWallets: 0, allocation: 5 } }]);
+    // 1,000 sold: 400 covered by its own earlier buys, 100 of the rest can be app money.
+    expect(r.rank).toBeCloseTo(10);
+    expect(r.own).toBeCloseTo(90);
   });
   it('never colours more than what left, and nothing without a grant', () => {
     const [r] = sellerRows([app(100, 0, 5000, 10, 0, 900)]);

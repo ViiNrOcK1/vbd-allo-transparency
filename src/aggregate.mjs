@@ -190,6 +190,48 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         ownAvailable -= take;
       }
     }
+    // App money, wallet by wallet (Vinny, 2026-12-12: "my BaTOG is personal;
+    // if nothing touches it from B3TR Beach it shouldn't show"). A team
+    // wallet's sales and transfers out count only up to the app money that
+    // wallet itself received: team share of allocations, anything from the
+    // app's rewards pool, grants / DAO, and transfers from the app's other
+    // team wallets. Purchases made before a sale cover it first (own
+    // trading). Everything beyond is the wallet's own B3TR.
+    const APP_IN = new Set(['allocation', 'pool_withdrawal', 'grants_dao', 'internal']);
+    let candSold = ZERO;
+    let candOther = ZERO;
+    let countedSold = ZERO;
+    let countedOther = ZERO;
+    for (const w of myWallets) {
+      const flows = wallets[w];
+      if (!flows) continue;
+      const ev = [];
+      for (const f of flows.inflows ?? []) if (f.kind === 'bought') ev.push({ at: f.at ?? 0, k: 'buy', v: f.value });
+      for (const f of flows.outflows) if (f.kind === 'sold') ev.push({ at: f.at ?? 0, k: 'sell', v: f.value });
+      ev.sort((x, y) => x.at - y.at || (x.k === y.k ? 0 : x.k === 'buy' ? -1 : 1));
+      let own = ZERO;
+      let resold = ZERO;
+      for (const e of ev) {
+        if (e.k === 'buy') own += e.v;
+        else { const t = e.v < own ? e.v : own; resold += t; own -= t; }
+      }
+      // + B3TR forwarded by a wallet that got a grant (B3TR BEACH's grant went
+      // to a receiver first), + granted VOT3 converted back to B3TR.
+      const fromVot3 = sum((flows.inflows ?? []).filter((f) => f.kind === 'from_vot3').map((f) => f.value));
+      const vot3Grant = grantsTo[w]?.vot3 ?? ZERO;
+      const appIn =
+        sum((flows.inflows ?? []).filter((f) => APP_IN.has(f.kind) || ((f.kind === 'other_wallet' || f.kind === 'other_contract') && grantsTo[f.from.toLowerCase()])).map((f) => f.value)) +
+        (vot3Grant < fromVot3 ? vot3Grant : fromVot3);
+      const sold = sum(flows.outflows.filter((f) => f.kind === 'sold').map((f) => f.value)) - resold;
+      const other = sum(flows.outflows.filter((f) => f.kind === 'other_wallet').map((f) => f.value));
+      candSold += sold;
+      candOther += other;
+      const out = sold + other;
+      if (out <= appIn) { countedSold += sold; countedOther += other; }
+      else if (out > ZERO) { countedSold += (sold * appIn) / out; countedOther += (other * appIn) / out; }
+    }
+    const share = (a, b) => (b > ZERO ? Number((a * 1_000_000n) / b) / 1_000_000 : 1);
+    const appMoneyShare = { sold: share(countedSold, candSold), other: share(countedOther, candOther), soldB3tr: countedSold.toString(), otherB3tr: countedOther.toString() };
     const receivedFromVbd = allocation.toTeam + withdrawnByTeam;
     // Rewards this app paid (distributeReward) to its OWN team wallets, or to
     // wallets that have endorsed it. They leave the pool exactly like user
@@ -431,6 +473,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
         },
         /** The largest proven sales, with their transactions, for anyone to check. */
         resoldOwn: resoldOwn.toString(),
+        appMoneyShare,
         largestSales: sales
           .sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0))
           .slice(0, 5)

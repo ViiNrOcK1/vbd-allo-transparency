@@ -262,6 +262,12 @@ export function sellerRows(apps) {
     r.soldB3tr = Math.max(r.soldB3tr, tok(a.teamWallet?.sent?.sold));
     r.boughtB3tr = Math.max(r.boughtB3tr, tok(a.teamWallet?.received?.bought));
     r.resoldOwnB3tr = Math.max(r.resoldOwnB3tr ?? 0, tok(a.teamWallet?.resoldOwn ?? '0'));
+    // App money the wallets ever got: team share of allocations, anything
+    // from the app's rewards pool (withdrawals and rewards paid to itself),
+    // grants / DAO.
+    const rc = a.teamWallet?.received ?? {};
+    if (a.teamWallet?.appMoneyShare) r.share = a.teamWallet.appMoneyShare;
+    r.appMoneyB3tr = Math.max(r.appMoneyB3tr ?? 0, tok(rc.allocation) + tok(rc.pool_withdrawal) + Math.max(tok(rc.grants_dao), tok(a.teamWallet?.grants?.total)));
     r.otherB3tr = Math.max(r.otherB3tr, tok(v.toOtherWalletsB3tr?.net));
     // grantsB3tr = the part of the grant that reached the team wallet (what
     // the bar can contain); grantAll = the whole grant; grantElsewhere = grant
@@ -298,9 +304,34 @@ export function sellerRows(apps) {
     // resoldOwn (aggregate.mjs) is time-ordered: only purchases made before a sale count.
     r.resoldB3tr = Math.min(r.resoldOwnB3tr ?? 0, r.soldB3tr);
     r.resold = r.soldB3tr > 0 ? (r.sold * r.resoldB3tr) / r.soldB3tr : 0;
-    r.grantInSold = Math.min(r.grantInSold, r.sold - r.resold);
-    r.grantInOther = Math.min(r.grantInOther, r.other);
-    r.rank = r.sold - r.resold + r.other;
+    // A team can't sell or move more app money than the app ever paid it
+    // (#BEASTMODE, 2026-12-12: "we don't receive that much"). What left
+    // beyond that was the wallet's own B3TR (bought, unstaked from VOT3,
+    // sent in by other wallets): shown grey with the own trading, not counted.
+    const candB3tr = r.soldB3tr - r.resoldB3tr + r.otherB3tr;
+    // Wallet by wallet when the index provides it (aggregate.mjs
+    // appMoneyShare); otherwise the whole group against its app money.
+    const f = candB3tr > 0 ? Math.min(1, r.appMoneyB3tr / candB3tr) : 1;
+    const fs = r.share ? r.share.sold : f;
+    const fo = r.share ? r.share.other : f;
+    const soldApp = (r.sold - r.resold) * fs;
+    const otherApp = r.other * fo;
+    r.beyondB3tr = (r.soldB3tr - r.resoldB3tr) * (1 - fs) + r.otherB3tr * (1 - fo);
+    r.own = r.sold + r.other - soldApp - otherApp; // grey: own trading + beyond app money
+    r.soldCountedB3tr = (r.soldB3tr - r.resoldB3tr) * fs;
+    r.otherCountedB3tr = r.otherB3tr * fo;
+    r.soldCountedUsd = soldApp;
+    r.sold = soldApp + r.resold; // keep r.sold - r.resold = the counted sale
+    r.other = otherApp;
+    // Grant money inside what's counted (up to the grant), sales first.
+    const countedB3tr = candB3tr * f;
+    const gShare = countedB3tr > 0 ? Math.min(r.grantsB3tr, countedB3tr) / countedB3tr : 0;
+    const g = gShare * (soldApp + otherApp);
+    r.grantOutB3tr = Math.min(r.grantsB3tr, countedB3tr);
+    r.grantOutPct = Math.round(gShare * 100);
+    r.grantInSold = Math.min(g, soldApp);
+    r.grantInOther = g - r.grantInSold;
+    r.rank = soldApp + otherApp;
   }
   // Every team wallet, including ones that never sold or moved anything out.
   return [...by.values()].sort((x, y) => y.rank - x.rank || x.names[0].localeCompare(y.names[0]));
@@ -313,12 +344,12 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
     return;
   }
   const rows = state.all ? all : all.slice(0, TOP_N);
-  const max = Math.max(1, ...all.map((r) => r.sold + r.other));
+  const max = Math.max(1, ...all.map((r) => r.sold - r.resold + r.other + r.own));
   const usd = (n) => '$' + fmt(n);
   const totalSold = all.reduce((t, r) => t + r.sold, 0);
   const totalOther = all.reduce((t, r) => t + r.other, 0);
   el.innerHTML = `<div class="viz-head"><h3>Sold or moved out by team wallets — all time, in US$ at each day’s price</h3></div>
-    <div class="viz-legend"><span><span class="sw sg"></span>Grant money (up to)</span><span><span class="sw s2"></span>Sold for another token (proven swaps)</span><span><span class="sw s5"></span>Resold B3TR it bought itself</span><span><span class="sw s4"></span>Sent to other wallets</span></div>
+    <div class="viz-legend"><span><span class="sw sg"></span>Grant money (up to)</span><span><span class="sw s2"></span>Sold for another token (proven swaps)</span><span><span class="sw s5"></span>Its own B3TR (bought itself, or beyond what the app ever paid it)</span><span><span class="sw s4"></span>Sent to other wallets</span></div>
     <div class="users-row sel users-hd" aria-hidden="true"><span></span><span></span><span class="v">Total</span><span class="v gr">Grants</span><span class="sh">Allocated</span></div>
     <div class="users-rows">${rows
       .map((r) => {
@@ -330,19 +361,19 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
             (r.grantElsewhereB3tr >= 1 ? `<br>&nbsp;&nbsp;${fmt(r.grantElsewhereB3tr)} B3TR of it sold from another wallet (${usd(r.grantElsewhereUsd)}), not in this bar` : '') +
             (r.grantOutB3tr >= 1 ? `<br>Up to ${fmt(r.grantOutB3tr)} B3TR (${r.grantOutPct}%) of what the team wallet sold or moved could be grant money` : '')
           : '';
-        const tipHtml = `<strong>${esc(name)}</strong>${r.names.length > 1 ? ' (one shared wallet)' : ''}<br><span class="sw s2"></span>Sold: ${usd(r.sold)} (${fmt(r.soldB3tr)} B3TR)${r.resoldB3tr >= 1 ? `<br>&nbsp;&nbsp;<span class="sw s5"></span>${fmt(r.resoldB3tr)} B3TR of it covered by B3TR the wallet bought itself beforehand (${usd(r.resold)}): its own trading, not app money` : ''}<br><span class="sw s4"></span>To other wallets: ${usd(r.other)} (${fmt(r.otherB3tr)} B3TR)${grantTip}<br>Allocation was worth ${usd(r.allocated)} when received`;
+        const tipHtml = `<strong>${esc(name)}</strong>${r.names.length > 1 ? ' (one shared wallet)' : ''}<br><span class="sw s2"></span>Sold: ${usd(r.sold)} (${fmt(r.soldB3tr)} B3TR)${r.resoldB3tr >= 1 ? `<br>&nbsp;&nbsp;<span class="sw s5"></span>${fmt(r.resoldB3tr)} B3TR of it covered by B3TR the wallet bought itself beforehand (${usd(r.resold)}): its own trading, not app money` : ''}<br><span class="sw s4"></span>To other wallets: ${usd(r.other)}${r.beyondB3tr >= 1 ? '' : ` (${fmt(r.otherB3tr)} B3TR)`}${r.beyondB3tr >= 1 ? `<br><span class="sw s5"></span>${fmt(r.beyondB3tr)} B3TR that left went beyond the app money each wallet ever got, so it was the wallets' own (${usd(r.own - r.resold)}), not app money` : ''}${grantTip}<br>Allocation was worth ${usd(r.allocated)} when received`;
         const w = (x) => ((x / max) * 100).toFixed(2);
         const g = r.grantInSold + r.grantInOther;
         return `<div class="users-row sel" tabindex="0" data-tip="${esc(tipHtml)}">
           <span class="nm">${esc(name)}</span>
-          <span class="bar split-bar">${g >= 0.5 ? `<i class="sg" style="width:${w(g)}%"></i>` : ''}${r.sold - r.resold - r.grantInSold >= 0.5 ? `<i class="s2" style="width:${w(r.sold - r.resold - r.grantInSold)}%"></i>` : ''}${r.resold >= 0.5 ? `<i class="s5" style="width:${w(r.resold)}%"></i>` : ''}${r.other - r.grantInOther >= 0.5 ? `<i class="s4" style="width:${w(r.other - r.grantInOther)}%"></i>` : ''}${!r.sold && !r.other ? '<span class="none">none</span>' : ''}</span>
-          <span class="v">${usd(r.sold - r.resold + r.other)}${r.resold >= 0.5 ? `<span class="sub">+ ${usd(r.resold)} own trading</span>` : ''}</span>
+          <span class="bar split-bar">${g >= 0.5 ? `<i class="sg" style="width:${w(g)}%"></i>` : ''}${r.sold - r.resold - r.grantInSold >= 0.5 ? `<i class="s2" style="width:${w(r.sold - r.resold - r.grantInSold)}%"></i>` : ''}${r.own >= 0.5 ? `<i class="s5" style="width:${w(r.own)}%"></i>` : ''}${r.other - r.grantInOther >= 0.5 ? `<i class="s4" style="width:${w(r.other - r.grantInOther)}%"></i>` : ''}${!r.sold && !r.other ? '<span class="none">none</span>' : ''}</span>
+          <span class="v">${usd(r.sold - r.resold + r.other)}${r.own >= 0.5 ? `<span class="sub">+ ${usd(r.own)} own money</span>` : ''}</span>
           <span class="v gr">${r.grantAllB3tr >= 1 ? usd(r.grantAllUsd) : '—'}</span>
           <span class="sh">${usd(r.allocated)}</span>
         </div>`;
       })
       .join('')}</div>
-    <p class="fine">Dollars, not B3TR: each transfer is valued at that day’s B3TR price (hover a row for the B3TR amounts). B3TR was worth far more in early 2025 than now, so a big B3TR sale this year can be a small dollar figure. All apps: ${usd(totalSold)} sold in proven swaps, ${usd(totalOther)} sent to other wallets. “Sold” only counts swaps we can prove on-chain, so it’s a floor. It means B3TR was swapped for another token (usually VET), not that anyone cashed out; money reaching exchanges is shown in its own chart. <strong class="grant-t">Violet</strong> is grant money: the Grants column is the whole grant or DAO treasury money for the app (on top of its allocation), valued on the days it was paid, even when it was paid to another wallet first; the violet part of the bar is how much of what left the team wallet could be grant money. Grant money sold from the wallet it was paid to is in the row's details, not in the bar. B3TR is interchangeable, so the chain can’t say which coins were sold; violet is “up to”, never more than the grant. <strong>Grey</strong> is B3TR a team wallet bought in a pool itself and later sold again: that's trading its own money, so it's shown apart, not counted in the total, and not used to rank. B3TR is interchangeable, so this is an estimate: in time order, sales are covered first by B3TR the wallet bought before them; only the rest can be app money. Apps that share one team wallet are one row. Moving B3TR out isn’t wrong in itself — teams pay real costs — this just shows the size.</p>`;
+    <p class="fine">Dollars, not B3TR: each transfer is valued at that day’s B3TR price (hover a row for the B3TR amounts). B3TR was worth far more in early 2025 than now, so a big B3TR sale this year can be a small dollar figure. All apps: ${usd(totalSold)} sold in proven swaps, ${usd(totalOther)} sent to other wallets. “Sold” only counts swaps we can prove on-chain, so it’s a floor. It means B3TR was swapped for another token (usually VET), not that anyone cashed out; money reaching exchanges is shown in its own chart. <strong class="grant-t">Violet</strong> is grant money: the Grants column is the whole grant or DAO treasury money for the app (on top of its allocation), valued on the days it was paid, even when it was paid to another wallet first; the violet part of the bar is how much of what left the team wallet could be grant money. Grant money sold from the wallet it was paid to is in the row's details, not in the bar. B3TR is interchangeable, so the chain can’t say which coins were sold; violet is “up to”, never more than the grant. <strong>Grey</strong> is the team wallets' own money, shown apart and not counted in the total or the ranking: B3TR they bought themselves and sold again (in time order, a sale is covered first by B3TR bought before it), and anything that left beyond what the app ever paid them (team share of allocations, money from the app's rewards pool, grants). A team can't sell more app money than it got. B3TR is interchangeable, so this is an estimate. Apps that share one team wallet are one row. Moving B3TR out isn’t wrong in itself — teams pay real costs — this just shows the size.</p>`;
   showAllButton(el, all.length, state, repaint);
 }
 
