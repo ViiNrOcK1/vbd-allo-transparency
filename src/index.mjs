@@ -1452,6 +1452,17 @@ async function main() {
     ),
   );
   log(`wrote ${OUT}/summary.json`);
+  // App money vs own B3TR, per app (public numbers, same as the site shows).
+  try {
+    const b = (x) => Math.round(Number(BigInt(x || '0') / 10n ** 15n) / 1000);
+    const rows = summary.apps
+      .filter((a) => a.teamWallet?.appMoneyShare && b(a.teamWallet.sent.sold) > 0)
+      .map((a) => ({ n: a.name.trim(), sold: b(a.teamWallet.sent.sold), resold: b(a.teamWallet.resoldOwn), soldApp: b(a.teamWallet.appMoneyShare.soldB3tr), otherApp: b(a.teamWallet.appMoneyShare.otherB3tr) }))
+      .sort((x, y) => y.soldApp - x.soldApp);
+    for (const r of rows.slice(0, 40)) log(`app money: ${r.n} — swapped ${r.sold}, own re-sales ${r.resold}, app money sold ${r.soldApp}, app money to other wallets ${r.otherApp}`);
+  } catch (e) {
+    log(`app money log: ${e.message}`);
+  }
 }
 
 main().catch((error) => {
