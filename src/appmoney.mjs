@@ -72,13 +72,25 @@ function take(bal, amount) {
  * @param {Record<string, any>} grantsTo addresses that got a grant
  * @param {Set<string>} notIncome contracts whose B3TR is never app income (shared by several apps)
  */
-export function appMoneyFlow(myWallets, wallets, grantsTo = {}, notIncome = new Set()) {
+export function appMoneyFlow(myWallets, wallets, grantsTo = {}, notIncome = new Set(), opts = {}) {
+  // The rewards pool pays both team withdrawals and user rewards. With
+  // `withdrawalKeys` (wallet|time|wei of each TeamWithdrawal) a pool transfer
+  // that isn't a withdrawal is a reward the wallet earned as a user: app
+  // money only in the share paid by this app itself (`ownRewardShare`), the
+  // rest is the wallet's own (B3TR BEACH: 8.9k B3TR earned using other apps).
+  const wk = opts.withdrawalKeys ?? null;
+  const ownShare = opts.ownRewardShare ?? {};
   const group = new Set(myWallets.map((w) => w.toLowerCase()));
   const events = [];
   for (const w of group) {
     const f = wallets[w];
     if (!f) continue;
-    for (const x of f.inflows ?? []) if (x.kind !== 'internal') events.push({ at: x.at ?? 0, o: 0, w, dir: 'in', kind: x.kind, cp: String(x.from ?? '').toLowerCase(), v: W(x.value) });
+    for (const x of f.inflows ?? []) {
+      if (x.kind === 'internal') continue;
+      let kind = x.kind;
+      if (kind === 'pool_withdrawal' && wk && !wk.has(`${w}|${x.at}|${x.value}`)) kind = 'pool_reward';
+      events.push({ at: x.at ?? 0, o: 0, w, dir: 'in', kind, cp: String(x.from ?? '').toLowerCase(), v: W(x.value) });
+    }
     for (const x of f.outflows ?? []) events.push({ at: x.at ?? 0, o: 1, w, dir: 'out', kind: x.kind, cp: String(x.to ?? '').toLowerCase(), v: W(x.value) });
   }
   events.sort((a, b) => a.at - b.at || a.o - b.o);
@@ -100,6 +112,7 @@ export function appMoneyFlow(myWallets, wallets, grantsTo = {}, notIncome = new 
     const b = bal.get(e.w);
     if (e.dir === 'in') {
       if (APP_IN.has(e.kind)) { b.app += e.v; appInTotal += e.v; }
+      else if (e.kind === 'pool_reward') { const k = Math.min(1, ownShare[e.w] ?? 0); b.app += e.v * k; appInTotal += e.v * k; b.own += e.v * (1 - k); }
       else if (e.kind === 'bought') b.bought += e.v;
       else if (e.kind === 'from_vot3') addMix(b, take(vot3, e.v));
       else if (e.kind === 'lp_removed') addMix(b, take(lp, e.v));

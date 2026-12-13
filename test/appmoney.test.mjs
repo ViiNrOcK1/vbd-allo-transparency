@@ -76,4 +76,8 @@ describe('app income is kept apart', () => {
     const r = appMoneyFlow([A], { [A]: { inflows: [i(1, 'other_wallet', 500, G), i(3, 'other_wallet', 400, G)], outflows: [o(2, 'other_wallet', 200, G), o(4, 'sold', 700)] } }, { [G]: { b3tr: 900n * E, vot3: 0n } });
     expect(r.soldApp).toBeCloseTo(700);
   });
+  it('rewards the pool paid a team wallet for using other apps are its own money (B3TR BEACH)', () => {
+    const r = appMoneyFlow([A], { [A]: { inflows: [{ at: 1, kind: 'pool_withdrawal', value: 100n * E, from: '0xpool' }, { at: 2, kind: 'pool_withdrawal', value: 50n * E, from: '0xpool' }], outflows: [o(3, 'sold', 150)] } }, {}, new Set(), { withdrawalKeys: new Set([`${A}|1|${100n * E}`]), ownRewardShare: { [A]: 0 } });
+    expect(r.soldApp).toBeCloseTo(100);
+  });
 });

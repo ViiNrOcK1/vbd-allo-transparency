@@ -119,6 +119,12 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     return out;
   };
 
+  // Each TeamWithdrawal as wallet|time|wei, to tell withdrawals from user
+  // rewards among the rewards pool's transfers into team wallets.
+  const withdrawalKeys = withdrawals.length && withdrawals.every((w) => w.at != null)
+    ? new Set(withdrawals.map((w) => `${w.teamWallet.toLowerCase()}|${w.at}|${w.amount}`))
+    : null;
+
   // "Current" = the newest round that's been (nearly) fully claimed. Right
   // after a round ends, apps claim one by one; showing a half-claimed round as
   // "current" would make allocations look like they collapsed.
@@ -198,7 +204,18 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
       }
     }
     // App money vs the wallets' own B3TR, replayed in time order (appmoney.mjs).
-    const flowMix = appMoneyFlow(myWallets, wallets, grantsTo, notIncomeFor(app.id));
+    const ownRewardShare = {};
+    for (const w of myWallets) {
+      let all = 0n;
+      let mine = 0n;
+      for (const [k, e] of Object.entries(rewardsTo)) {
+        if (!k.endsWith(`|${w}`)) continue;
+        all += BigInt(e.wei);
+        if (k.startsWith(`${app.id.toLowerCase()}|`)) mine += BigInt(e.wei);
+      }
+      ownRewardShare[w] = all > 0n ? Number((mine * 1000000n) / all) / 1e6 : 0;
+    }
+    const flowMix = appMoneyFlow(myWallets, wallets, grantsTo, notIncomeFor(app.id), { withdrawalKeys, ownRewardShare });
     // A split the team confirmed for itself (reviewed.mjs) can only raise its
     // VeBetterDAO money sold, up to what it actually sold.
     const rvMoney = REVIEWED_APP_MONEY.find((r) => r.app.trim().toLowerCase() === app.name.trim().toLowerCase());
