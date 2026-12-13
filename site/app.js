@@ -57,6 +57,7 @@ const PAGES = {
   team: { title: 'Team money', desc: 'What team wallets did with their B3TR: sold, moved to other wallets, or sent to exchanges.', parts: ['#viz-sellers', '#viz-exchanges'] },
   users: { title: 'Users', desc: 'Who the apps paid: wallets, people (linked wallets merged), brand-new wallets, and networks of linked wallets.', parts: ['#viz-users', '#viz-new', '#viz-networks'] },
   market: { title: 'B3TR market', desc: 'Every buy and sell of B3TR in the VeChain DEX pools since the Dec 2026 crash, every 6 hours: totals, and the biggest sellers and buyers.', parts: ['#viz-market'] },
+  vevote: { title: 'VeVote', desc: 'The all-stakeholder vote on vevote.vechain.org, live from the VeChain node: the tally, how validators and node holders voted, and validators grouped by who funded their stake.', parts: ['#viz-vevote'] },
   apps: { title: 'All apps', desc: 'Every app in one table. Search or sort, then tap a row to open it: team wallets, what they sold and where the rest went, top recipients, round history.', parts: ['#applist-section'] },
   about: { title: 'How it works', desc: 'What each number means, and the checks every update has to pass.', parts: ['#how', '#checks'] },
 };

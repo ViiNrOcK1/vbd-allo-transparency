@@ -64,6 +64,12 @@ jobs:
       - name: Summary
         run: node scripts/report.mjs site/data/summary.json
 
+      # Validator endorser labels for the live VeVote page (site/vevote.js).
+      - name: VeVote labels
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node scripts/vevote-labels.mjs site/data/vevote.json
+
       # New-wallet investigation, on demand only. Addresses never reach this
       # public log: the details are encrypted with audit/audit-public.pem.
       - name: Investigate
@@ -118,7 +124,7 @@ jobs:
       # Cache-busting: every deploy gets fresh script/style URLs, so browsers
       # never keep showing an old chart after an update.
       - name: Version assets
-        run: sed -i "s/__V__/${GITHUB_SHA::8}-${GITHUB_RUN_ID}/g" site/index.html site/app.js
+        run: sed -i "s/__V__/${GITHUB_SHA::8}-${GITHUB_RUN_ID}/g" site/index.html site/app.js site/charts.js
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

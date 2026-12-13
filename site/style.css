@@ -292,3 +292,16 @@ dl.kv dt.grant, dl.kv dd.grant { color: var(--grant); font-weight: 700; }
 
 /* App income (paid in by contracts), shown apart from team money */
 .sw.s6, .split-bar i.s6 { background: #1fb5a8; opacity: .75; }
+
+/* VeVote page */
+.vv-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.vv-pick button { font: inherit; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line, #ccc); background: transparent; color: inherit; cursor: pointer; }
+.vv-pick button[aria-pressed="true"] { background: var(--accent, #1f6f8b); color: #fff; border-color: transparent; }
+.vv-bar { display: flex; height: 10px; min-width: 120px; border-radius: 4px; overflow: hidden; background: rgba(127,127,127,.15); }
+.vv-bar span { display: block; height: 100%; }
+.vv-bar span + span { border-left: 2px solid var(--bg, #fff); }
+.vv-s1 { background: #2e9e6b; }
+.vv-s0 { background: #d14b4b; }
+.vv-s2 { background: #9a9a9a; }
+.vv-t1 { color: #2e9e6b; font-weight: 600; }
+.vv-t0 { color: #d14b4b; font-weight: 600; }

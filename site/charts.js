@@ -14,6 +14,7 @@
 // every bar also carries its numbers in text and the table below is the
 // full table view. "Still in pool" is a neutral grey, not a category.
 
+import { vevoteCard } from './vevote.js?v=__V__';
 const b3 = (wei) => Number(BigInt(wei || '0') / 10n ** 14n) / 1e4;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmt = (n) => {
@@ -699,7 +700,8 @@ export function renderCharts(data) {
     <div class="viz-card" id="viz-new"></div>
     <div class="viz-card" id="viz-exchanges"></div>
     <div class="viz-card" id="viz-networks"></div>
-    <div class="viz-card" id="viz-market"></div>`;
+    <div class="viz-card" id="viz-market"></div>
+    <div class="viz-card" id="viz-vevote"></div>`;
   const pick = (mode) => (mode === 'all' ? data.apps : data.apps.filter((a) => a.active));
   // Visible BEFORE drawing, so the line chart measures its real width (it was
   // measuring a hidden card and drawing at 280px, then scaling up huge).
@@ -725,6 +727,7 @@ export function renderCharts(data) {
   newWalletsCard(root.querySelector('#viz-new'), data);
   exchangesCard(root.querySelector('#viz-exchanges'), data);
   try { marketCard(root.querySelector('#viz-market'), data); } catch (e) { console.error('market', e); }
+  try { vevoteCard(root.querySelector('#viz-vevote')); } catch (e) { console.error('vevote', e); }
   const netState = { all: false };
   let repaintNet = () => {};
   repaintNet = withFilter(root.querySelector('#viz-networks'), (mode) => networksChart(root.querySelector('#viz-networks'), { ...data, apps: pick(mode), allApps: data.apps }, netState, () => repaintNet()));
