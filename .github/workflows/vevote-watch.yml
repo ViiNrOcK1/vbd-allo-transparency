@@ -1,0 +1,28 @@
+name: VeVote watch
+
+# Hourly tally of the newest VeVote proposal into this run's log (public data,
+# read-only). The website's VeVote page reads the node live; this log is the
+# record over time and what the daily check-in reads.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: 'List votes from the last N hours'
+        required: false
+        default: '2'
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/vevote-watch.mjs "${{ github.event.inputs.hours || '2' }}"
