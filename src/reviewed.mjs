@@ -70,3 +70,22 @@ export function reviewedTeamWallets(apps, list = REVIEWED_APP_PAYOUTS) {
   }
   return out;
 }
+
+// App money splits a team confirmed for itself. B3TR is interchangeable, so
+// the replay (appmoney.mjs) splits a mixed balance in proportion; a team can
+// state that more of what it sold was VeBetterDAO money than that estimate.
+// Only ever raises a team's own count, never lowers it, and only up to what
+// the chain shows it actually sold.
+export const REVIEWED_APP_MONEY = [
+  {
+    app: 'B3TR BEACH',
+    // The part of the 921,290 B3TR grant that reached the team wallets; the
+    // other 313,829 was sold from the wallet the grant was paid to and is
+    // counted by the grant trail (index.mjs).
+    soldVbdB3tr: 607461,
+    reviewedBy: 'Vinny Delgado (B3TR Beach CFO)',
+    date: '2026-12-12',
+    evidence:
+      'Team: the whole 921,290 B3TR grant was sold (swapped for VET) or sent out. The 25,000 B3TR paid back to the VeBetterDAO treasury (6 payments, 2026-03-29 to 06-01, from 0xd17c…598e) came from staking rewards, not the grant; what is left (about 4k VOT3 in the app treasury wallet and B3TR in the rewards pool) never left. Checked on mainnet 2026-12-12: 937k B3TR was swapped from the team wallets and the wallet the grant was paid to, more than the grant itself.',
+  },
+];

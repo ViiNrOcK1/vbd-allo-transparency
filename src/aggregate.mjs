@@ -3,6 +3,7 @@
 
 import { IN_KINDS, KINDS } from './classify.mjs';
 import { appMoneyFlow } from './appmoney.mjs';
+import { REVIEWED_APP_MONEY } from './reviewed.mjs';
 
 const ZERO = 0n;
 const sum = (xs) => xs.reduce((a, b) => a + b, ZERO);
@@ -198,10 +199,23 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     }
     // App money vs the wallets' own B3TR, replayed in time order (appmoney.mjs).
     const flowMix = appMoneyFlow(myWallets, wallets, grantsTo, notIncomeFor(app.id));
+    // A split the team confirmed for itself (reviewed.mjs) can only raise its
+    // VeBetterDAO money sold, up to what it actually sold.
+    const rvMoney = REVIEWED_APP_MONEY.find((r) => r.app.trim().toLowerCase() === app.name.trim().toLowerCase());
+    if (rvMoney) {
+      const net = flowMix.sold - flowMix.resold;
+      const want = Math.min(net, rvMoney.soldVbdB3tr);
+      if (want > flowMix.soldApp) {
+        flowMix.soldApp = want;
+        flowMix.share.sold = net > 0 ? Math.min(1, want / net) : 1;
+        flowMix.share.soldRev = Math.min(flowMix.share.soldRev, 1 - flowMix.share.sold);
+        flowMix.soldRev = Math.min(flowMix.soldRev, net - want);
+      }
+    }
     const E12 = 10n ** 12n;
     const wei = (n) => (BigInt(Math.round(n * 1e6)) * E12).toString();
     const resoldOwn = BigInt(wei(flowMix.resold));
-    const appMoneyShare = { ...flowMix.share, soldB3tr: wei(flowMix.soldApp), otherB3tr: wei(flowMix.otherApp), soldRevB3tr: wei(flowMix.soldRev), otherRevB3tr: wei(flowMix.otherRev), appHeldNow: wei(flowMix.appNow) };
+    const appMoneyShare = { ...flowMix.share, soldB3tr: wei(flowMix.soldApp), otherB3tr: wei(flowMix.otherApp), soldRevB3tr: wei(flowMix.soldRev), otherRevB3tr: wei(flowMix.otherRev), appHeldNow: wei(flowMix.appNow), ...(rvMoney ? { reviewed: { by: rvMoney.reviewedBy, date: rvMoney.date, evidence: rvMoney.evidence } } : {}) };
     const receivedFromVbd = allocation.toTeam + withdrawnByTeam;
     // Rewards this app paid (distributeReward) to its OWN team wallets, or to
     // wallets that have endorsed it. They leave the pool exactly like user

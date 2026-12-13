@@ -267,6 +267,7 @@ export function sellerRows(apps) {
     // grants / DAO.
     const rc = a.teamWallet?.received ?? {};
     if (a.teamWallet?.appMoneyShare) r.share = a.teamWallet.appMoneyShare;
+    if (a.teamWallet?.appMoneyShare?.reviewed) r.reviewed = a.teamWallet.appMoneyShare.reviewed;
     r.appMoneyB3tr = Math.max(r.appMoneyB3tr ?? 0, tok(rc.allocation) + tok(rc.pool_withdrawal) + Math.max(tok(rc.grants_dao), tok(a.teamWallet?.grants?.total)));
     r.otherB3tr = Math.max(r.otherB3tr, tok(v.toOtherWalletsB3tr?.net));
     // grantsB3tr = the part of the grant that reached the team wallet (what
@@ -359,6 +360,7 @@ function sellersChart(el, apps, state = { all: false }, repaint = () => {}) {
           grantTip +
           (r.rev >= 0.5 ? `<br><span class="sw s6"></span>App income sold or moved: ${usd(r.rev)} (B3TR paid in by contracts such as ticket sales or subscriptions; not counted)` : '') +
           (r.own >= 0.5 ? `<br><span class="sw s5"></span>The wallets’ own B3TR: ${usd(r.own)}${r.resoldB3tr >= 1 ? `, incl. ${fmt(r.resoldB3tr)} B3TR they bought themselves and sold again` : ''} (not counted)` : '') +
+          (r.reviewed ? `<br>✓ Split confirmed by the team (${esc(r.reviewed.by)}, ${esc(r.reviewed.date)}): counted as VeBetterDAO money in full` : '') +
           `<br>All of it together: ${fmt(r.soldB3tr + (r.grantSoldElsewhereB3tr ?? 0))} B3TR swapped, ${usd(r.sold + r.other + (r.grantSoldElsewhereUsd ?? 0))} sold or moved out` +
           `<br>Allocation was worth ${usd(r.allocated)} when received`;
         const w = (x) => ((x / max) * 100).toFixed(2);
