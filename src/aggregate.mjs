@@ -232,7 +232,7 @@ export function summarize({ apps, claims, deposits, withdrawals, poolBalances, w
     const E12 = 10n ** 12n;
     const wei = (n) => (BigInt(Math.round(n * 1e6)) * E12).toString();
     const resoldOwn = BigInt(wei(flowMix.resold));
-    const appMoneyShare = { ...flowMix.share, soldB3tr: wei(flowMix.soldApp), otherB3tr: wei(flowMix.otherApp), soldRevB3tr: wei(flowMix.soldRev), otherRevB3tr: wei(flowMix.otherRev), appHeldNow: wei(flowMix.appNow), ...(rvMoney ? { reviewed: { by: rvMoney.reviewedBy, date: rvMoney.date, evidence: rvMoney.evidence } } : {}) };
+    const appMoneyShare = { ...flowMix.share, soldB3tr: wei(flowMix.soldApp), otherB3tr: wei(flowMix.otherApp), soldRevB3tr: wei(flowMix.soldRev), otherRevB3tr: wei(flowMix.otherRev), appHeldNow: wei(flowMix.appNow), ...(rvMoney ? { reviewed: { by: rvMoney.reviewedBy, date: rvMoney.date, evidence: rvMoney.evidence, ...(rvMoney.soldVbdUsd != null ? { soldUsd: rvMoney.soldVbdUsd } : {}) } } : {}) };
     const receivedFromVbd = allocation.toTeam + withdrawnByTeam;
     // Rewards this app paid (distributeReward) to its OWN team wallets, or to
     // wallets that have endorsed it. They leave the pool exactly like user

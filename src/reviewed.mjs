@@ -83,6 +83,12 @@ export const REVIEWED_APP_MONEY = [
     // other 313,829 was sold from the wallet the grant was paid to and is
     // counted by the grant trail (index.mjs).
     soldVbdB3tr: 607461,
+    // US$ of those team-wallet grant sales, from the books' Swap Log (B3TR
+    // price on the day): Sale 1 2026-05-25 333,333 B3TR $4,050.99 (tx
+    // 0x6ad67e8a…), Sale 2 2026-07-28 271,295 B3TR $1,514.97 (tx 0xefbe02b4…).
+    // Without it the dollars would be the wallets' average sale price, which
+    // mixes in personal trades at other prices.
+    soldVbdUsd: 5565.96,
     reviewedBy: 'Vinny Delgado (B3TR Beach CFO)',
     date: '2026-12-12',
     evidence:

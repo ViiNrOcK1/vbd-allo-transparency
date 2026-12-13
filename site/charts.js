@@ -297,7 +297,7 @@ export function sellerRows(apps) {
     const f = candB3tr > 0 ? Math.min(1, r.appMoneyB3tr / candB3tr) : 1;
     const sh = r.share ?? { sold: f, other: f, soldRev: 0, otherRev: 0 };
     const netSold = r.sold - r.resold; // US$ of sales not covered by its own earlier buys
-    r.appSold = netSold * sh.sold;
+    r.appSold = r.reviewed?.soldUsd != null ? Math.min(netSold, r.reviewed.soldUsd) : netSold * sh.sold;
     r.appOther = r.other * sh.other;
     r.revSold = netSold * (sh.soldRev ?? 0);
     r.revOther = r.other * (sh.otherRev ?? 0);
