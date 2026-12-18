@@ -42,6 +42,19 @@ async function main() {
   const t = tallyVotes(votes, labels.endorsers);
   console.log(`TALLY voters ${t.voters} weight ${fmt(t.weight)} | For ${fmt(t.by[1])} (${t.n[1]}) | Against ${fmt(t.by[0])} (${t.n[0]}) | Abstain ${fmt(t.by[2])} (${t.n[2]})`);
   console.log(`SPLIT validators ${t.validators.n} = ${fmt(t.validators.weight)} [F ${fmt(t.validators.by[1])} A ${fmt(t.validators.by[0])} Ab ${fmt(t.validators.by[2])}] | nodes ${t.nodes.n} = ${fmt(t.nodes.weight)} [F ${fmt(t.nodes.by[1])} A ${fmt(t.nodes.by[0])} Ab ${fmt(t.nodes.by[2])}]`);
+  // Validator endorsers whose stake trail reaches a Foundation genesis or
+  // Foundation-linked wallet. A trail is not proof of ownership, and node
+  // NFTs are not traced, so this is a floor.
+  const lowerLabels = Object.fromEntries(Object.entries(labels.endorsers ?? {}).map(([a, l]) => [a.toLowerCase(), l]));
+  const fnd = { n: 0, weight: 0, by: [0, 0, 0] };
+  for (const v of votes) {
+    if (!lowerLabels[String(v.voter).toLowerCase()]?.anchors?.length) continue;
+    fnd.n += 1;
+    fnd.weight += v.weight;
+    fnd.by[v.support] += v.weight;
+  }
+  const pct = t.weight ? ((100 * fnd.weight) / t.weight).toFixed(1) : '0.0';
+  console.log(`FOUNDATION trail endorsers ${fnd.n} = ${fmt(fnd.weight)} (${pct}% of all weight) [F ${fmt(fnd.by[1])} A ${fmt(fnd.by[0])} Ab ${fmt(fnd.by[2])}] | everyone else [F ${fmt(t.by[1] - fnd.by[1])} A ${fmt(t.by[0] - fnd.by[0])} Ab ${fmt(t.by[2] - fnd.by[2])}]`);
   const name = (id) => labels.clusters?.find((c) => c.id === id)?.name ?? id;
   for (const [id, c] of Object.entries(t.clusters).sort((a, b) => b[1].weight - a[1].weight)) console.log(`CLUSTER ${name(id)} | voted ${c.n} | F ${fmt(c.by[1])} A ${fmt(c.by[0])} Ab ${fmt(c.by[2])}`);
   const since = Date.now() / 1000 - hours * 3600;
