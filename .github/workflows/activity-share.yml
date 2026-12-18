@@ -1,0 +1,24 @@
+name: Activity share
+
+# On demand: what share of VeChain transactions touch VeBetterDAO, from a
+# sample of blocks (public data, read-only). Results are in this run's log.
+on:
+  workflow_dispatch:
+    inputs:
+      from: { description: 'Start (ISO time)', required: false, default: '2026-12-01T00:00:00Z' }
+      to: { description: 'End (ISO time)', required: false, default: '2026-12-17T00:00:00Z' }
+      samples: { description: 'Blocks to sample', required: false, default: '2000' }
+
+permissions:
+  contents: read
+
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/activity-share.mjs "${{ github.event.inputs.from }}" "${{ github.event.inputs.to }}" "${{ github.event.inputs.samples }}"
